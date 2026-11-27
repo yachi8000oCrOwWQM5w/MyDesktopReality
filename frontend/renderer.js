@@ -216,10 +216,18 @@ function say(message, duration, japanese, holdUntilVoice, image, translations) {
     window.petAPI.pickSticker(currentMood).then((pick) => {
       if (!pick || !pick.data || stamp !== stickerSeq || !bubble.classList.contains('show')) return;
       const img = document.createElement('img');
-      img.className = 'sticker';
+      img.className = 'sticker auto';   // 自动配图限高，避免和文本一起超出气泡
       img.src = pick.data;
       img.alt = '';
-      img.onload = () => requestAnimationFrame(fitBubble);
+      // 图片异步到达时必须重新量高度，否则上限还是按纯文本算的、图片被裁成一小条（用户反馈"黄色块"）
+      img.onload = () => requestAnimationFrame(() => {
+        const saved = bubble.style.maxHeight;
+        bubble.style.maxHeight = 'none';
+        const fullH = bubble.scrollHeight;   // 此时含图片
+        bubble.style.maxHeight = saved;
+        bubbleDynamicLimit = Math.min(bubbleUsableHeight(), Math.max(bubbleDynamicLimit, fullH + 12));
+        fitBubble();
+      });
       bubble.appendChild(img);
     }).catch(() => {});
   }

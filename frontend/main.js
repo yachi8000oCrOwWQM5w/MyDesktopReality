@@ -1532,6 +1532,10 @@ const STICKER_MOOD = {
 };
 ipcMain.handle('sticker:pick', (_e, mood) => {
   try {
+    // 自带的表情图只有真冬那套 Q 版素材，别的角色用会串戏（用户反馈）。
+    // 只有当前角色是 mafuyu（或其服装变体）时才配图；其它角色返回 null 走纯文字气泡。
+    const cid = String(winState.character || '').toLowerCase();
+    if (cid !== 'mafuyu' && !/^mafuyu[_-]/.test(cid)) return null;
     const dirs = [path.join(__dirname, 'plugins', 'sticker-pack', 'stickers'),
                   path.join(DATA_ROOT, 'plugins', 'sticker-pack', 'stickers')];
     const key = String(mood || 'calm');
