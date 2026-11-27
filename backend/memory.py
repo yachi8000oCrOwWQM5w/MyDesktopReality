@@ -1,0 +1,369 @@
+# M1 记忆层：时间线 / 断言 / 核心档案三表 + bge-m3 向量 + rerank。
+# 设计见 MEMORY_ARCHITECTURE.md。
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import urllib.request
+from pathlib import Path
+from paths import DATA_DIR
+from typing import Any
+from datetime import datetime, timedelta
+
+from role_data import RolePath, ensure_migrated
+ensure_migrated()
+DB_PATH = RolePath('pet.db')
+
+
+def connect() -> sqlite3.Connection:
+    return connect_for()
+
+
+def connect_for(role_id: str | None = None) -> sqlite3.Connection:
+    """连接指定角色的记忆库；role_id 为空时用当前角色。
+    群聊里每位说话人的记忆要写进各自的库，不能都写进当前角色（审计 P1）。"""
+    from role_data import role_path
+    path = role_path('pet.db', role_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(str(path), timeout=15)
+    connection.row_factory = sqlite3.Row
+    # 审计 P1：FastAPI 同步端点跑在线程池，多请求并发写同一库；
+    # 默认回滚日志 + 5s 锁等待会 "database is locked"。启用 WAL 并延长等待。
+    try:
+        connection.execute('PRAGMA journal_mode=WAL')
+        connection.execute('PRAGMA busy_timeout=15000')
+    except Exception:
+        pass
+    return connection
+
+
+def init_db() -> None:
+    with connect() as connection:
+        connection.executescript(
+            '''
+            CREATE TABLE IF NOT EXISTS timeline (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL,
+                speaker TEXT NOT NULL,
+                text TEXT NOT NULL,
+                source TEXT DEFAULT 'chat',
+                summarized INTEGER DEFAULT 0,
+                mood TEXT DEFAULT '',
+                affection TEXT DEFAULT '',
+                voice_id TEXT DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS assertions (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                text TEXT NOT NULL,
+                importance REAL DEFAULT 0.5,
+                salience REAL DEFAULT 1.0,
+                decay_class TEXT DEFAULT 'normal',
+                visibility TEXT DEFAULT 'normal',
+                mention_policy TEXT DEFAULT 'soft_echo',
+                source_ids TEXT DEFAULT '[]',
+                vector TEXT,
+                created_at TEXT NOT NULL,
+                last_mentioned_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS core_facts (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE VIRTUAL TABLE IF NOT EXISTS assertions_fts USING fts5(
+                id UNINDEXED, text, tokenize='unicode61'
+            );
+            CREATE TABLE IF NOT EXISTS feedback_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                assertion_id TEXT NOT NULL,
+                signal TEXT NOT NULL,
+                at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_timeline_summarized ON timeline(summarized);
+            '''
+        )
+        # 平滑迁移：给老库的 timeline 补情绪/好感/音色列（聊天记录面板要用）
+        tl_cols = {row['name'] for row in connection.execute('PRAGMA table_info(timeline)')}
+        for column, definition in [
+            ('mood', "TEXT DEFAULT ''"),
+            ('affection', "TEXT DEFAULT ''"),
+            ('voice_id', "TEXT DEFAULT ''")
+        ]:
+            if column not in tl_cols:
+                connection.execute('ALTER TABLE timeline ADD COLUMN ' + column + ' ' + definition)
+
+        # 平滑迁移：加列（SQLite 不支持 IF NOT EXISTS for column）
+        existing = {row['name'] for row in connection.execute('PRAGMA table_info(assertions)')}
+        for column, definition in [
+            ('occurred_at', 'TEXT'),
+            ('supersedes_id', 'TEXT'),
+            ('fingerprint', 'TEXT'),
+            ('emotional_weight', 'REAL DEFAULT 0.5'),
+            ('last_reinforced_at', 'TEXT')
+        ]:
+            if column not in existing:
+                connection.execute('ALTER TABLE assertions ADD COLUMN ' + column + ' ' + definition)
+
+        # FTS5 回填 + 同步触发器
+        try:
+            connection.execute('INSERT INTO assertions_fts(id, text) SELECT id, text FROM assertions WHERE id NOT IN (SELECT id FROM assertions_fts)')
+            connection.executescript(
+                '''
+                CREATE TRIGGER IF NOT EXISTS assertions_ai AFTER INSERT ON assertions BEGIN
+                    INSERT INTO assertions_fts(id, text) VALUES (NEW.id, NEW.text);
+                END;
+                CREATE TRIGGER IF NOT EXISTS assertions_ad AFTER DELETE ON assertions BEGIN
+                    DELETE FROM assertions_fts WHERE id = OLD.id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS assertions_au AFTER UPDATE OF text ON assertions BEGIN
+                    DELETE FROM assertions_fts WHERE id = OLD.id;
+                    INSERT INTO assertions_fts(id, text) VALUES (NEW.id, NEW.text);
+                END;
+                '''
+            )
+        except Exception:
+            pass
+
+
+def embed(texts: list[str], config: dict[str, Any]) -> list[list[float]] | None:
+    if not config.get('api_key'):
+        return None
+    try:
+        url = str(config.get('base_url', '')).rstrip('/') + '/embeddings'
+        payload = json.dumps({'model': config.get('model', 'bge-m3'), 'input': texts}).encode('utf-8')
+        request = urllib.request.Request(
+            url, data=payload, method='POST',
+            headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + str(config['api_key'])}
+        )
+        data = json.loads(urllib.request.urlopen(request, timeout=30).read())
+        return [item['embedding'] for item in sorted(data['data'], key=lambda x: x.get('index', 0))]
+    except Exception:
+        return None
+
+
+def cosine(a: list[float], b: list[float]) -> float:
+    if not a or not b:
+        return 0.0
+    dot = sum(x * y for x, y in zip(a, b))
+    na = sum(x * x for x in a) ** 0.5
+    nb = sum(y * y for y in b) ** 0.5
+    return dot / (na * nb) if na and nb else 0.0
+
+
+def route_of(query: str) -> str:
+    """文档 §4.1：低信息 / 纠错 / 当前状态 / 最近上下文 / 时间窗口 / 长期记忆。"""
+    stripped = query.strip()
+    if len(stripped) <= 1 or all(char in '嗯啊哦好哈哈。！？~' for char in stripped):
+        return 'low_info'
+    if any(word in stripped for word in ['不是', '错了', '我说的是', '不对']):
+        return 'correction'
+    if any(word in stripped for word in ['吃了吗', '在干嘛', '累不累', '几点', '现在']):
+        return 'current_state'
+    if any(word in stripped for word in ['刚才', '继续', '后来呢', '之后呢']):
+        return 'recent_context'
+    if any(word in stripped for word in ['上周', '前几天', '昨天', '那天', '明天', '今天', '下周', '月', '号']):
+        return 'time_window'
+    return 'long_term'
+
+
+SLOT_LIMITS = {
+    'open_loops': 60,
+    'schedule': 60,
+    'user_profile': 80,
+    'current_window': 40,
+    'relation': 60,
+    'creative': 60,
+    'uncertain': 40
+}
+
+
+def slot_of(kind: str, importance: float) -> str:
+    if kind == 'open_loop':
+        return 'open_loops'
+    if kind == 'schedule':
+        return 'schedule'
+    if kind in ('user', 'preference'):
+        return 'user_profile'
+    if kind == 'relation':
+        return 'relation'
+    if kind == 'creative':
+        return 'creative'
+    if importance < 0.4:
+        return 'uncertain'
+    return 'user_profile'
+
+
+def fts_candidates(query: str, connection: sqlite3.Connection) -> list[dict[str, Any]]:
+    """FTS5 粗召回；表不存在时返回空。"""
+    try:
+        rows = connection.execute(
+            '''SELECT a.* FROM assertions_fts f JOIN assertions a ON a.id = f.id
+               WHERE assertions_fts MATCH ? ORDER BY rank LIMIT 30''',
+            (query,)
+        ).fetchall()
+        return [dict(row) for row in rows]
+    except Exception:
+        return []
+
+
+def query_tokens(query: str) -> list[str]:
+    """中文查询切成整词 + 2 字片段；英文按词。FTS5 对中文不可靠时用它兜底。"""
+    text = str(query or '').strip()
+    tokens: list[str] = []
+    for part in re.split(r'[\s,，。！？、；;:：]+', text):
+        if not part:
+            continue
+        if re.search(r'[\u4e00-\u9fff]', part):
+            for token in [part] + [part[i:i + 2] for i in range(len(part) - 1)]:
+                if token not in tokens:
+                    tokens.append(token)
+        elif len(part) >= 2 and part.lower() not in tokens:
+            tokens.append(part.lower())
+    return tokens
+
+
+def recall(query: str, config: dict[str, Any], top_k: int = 5) -> list[dict[str, Any]]:
+    """多路召回 + 重排：关键词粗召回 + 向量召回，合并后 rerank。"""
+    with connect() as connection:
+        rows = connection.execute(
+            '''SELECT id, kind, text, importance, salience, decay_class, visibility,
+                      mention_policy, vector, last_mentioned_at, created_at, fingerprint
+               FROM assertions WHERE visibility = 'normal' ORDER BY created_at DESC LIMIT 100'''
+        ).fetchall()
+    candidates = [dict(row) for row in rows]
+    if not candidates:
+        return []
+
+    # 过期的一次性日程不再召回：文本里写了绝对日期且已过去，就自动归档。
+    # 防止"下周三考试"这类旧安排被反复提起。
+    try:
+        today = datetime.now().date()
+        stale_ids = []
+        for item in candidates:
+            if item.get('kind') != 'schedule':
+                continue
+            m = re.search(r'(20\d{2})-(\d{1,2})-(\d{1,2})', str(item.get('text', '')))
+            if not m:
+                continue
+            try:
+                when = datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).date()
+            except Exception:
+                continue
+            if when < today:
+                stale_ids.append(item['id'])
+        if stale_ids:
+            with connect() as connection:
+                for sid in stale_ids:
+                    connection.execute(
+                        "UPDATE assertions SET visibility='archived', salience=0.05 WHERE id = ?", (sid,)
+                    )
+            candidates = [item for item in candidates if item['id'] not in stale_ids]
+    except Exception:
+        pass
+
+    route = route_of(query)
+    if route == 'low_info':
+        return []
+
+    # 粗召回：FTS5 + 关键词兜底
+    with connect() as connection:
+        fts_hits = fts_candidates(query, connection)
+    fts_ids = {item['id'] for item in fts_hits}
+    keyword_hits: list[dict[str, Any]] = []
+    for item in candidates:
+        if item['id'] in fts_ids or any(token in item['text'] for token in query_tokens(query)):
+            keyword_hits.append(item)
+
+    # 当前状态：只看近期锚点（近3小时）
+    if route == 'current_state':
+        cutoff = (datetime.now() - timedelta(hours=3)).isoformat(timespec='seconds')
+        keyword_hits = [item for item in keyword_hits if (item.get('last_mentioned_at') or '') >= cutoff][:4]
+        return keyword_hits
+
+    # 向量召回
+    # NEW-B-17: 先确认候选项里确实存在向量再发 embedding 请求。旧库/生成断言时未配
+    # embedding 的情况下所有 item['vector'] 都是 None，原来那次付费 HTTP 调用纯属白费。
+    vector_hits: list[dict[str, Any]] = []
+    if any(item.get('vector') for item in candidates):
+        query_vectors = embed([query], config.get('embedding', {}))
+        if query_vectors:
+            scored = []
+            for item in candidates:
+                if not item.get('vector'):
+                    continue
+                try:
+                    scored.append((cosine(query_vectors[0], json.loads(item['vector'])), item))
+                except Exception:
+                    continue
+            scored.sort(key=lambda pair: pair[0], reverse=True)
+            vector_hits = [item for _, item in scored[:top_k * 2]]
+
+    # 合并去重
+    seen: set[str] = set()
+    merged: list[dict[str, Any]] = []
+    for item in keyword_hits[:top_k * 2] + vector_hits:
+        if item['id'] in seen:
+            continue
+        seen.add(item['id'])
+        merged.append(item)
+    if not merged:
+        merged = keyword_hits[:top_k]
+
+    # 精排
+    texts = [item['text'] for item in merged]
+    order = rerank(query, texts, config.get('rerank', {}))
+    if order:
+        merged = [merged[i] for i in order if i < len(merged)]
+
+    # 衰减加权：重要度 × 显著性 × 情绪权重，慢衰减类不降权
+    for item in merged:
+        decay_factor = 0.4 if item.get('decay_class') == 'normal' else 1.0
+        emotional = 1.0 + 0.3 * (float(item.get('emotional_weight', 0.5) or 0.5) - 0.5)
+        item['score'] = float(item.get('importance', 0.5)) * float(item.get('salience', 1.0)) * decay_factor * emotional
+    merged.sort(key=lambda item: item['score'], reverse=True)
+
+    # 分槽裁剪：每槽有字数预算，防止日程/某类记忆占满前几名
+    slot_counts: dict[str, int] = {}
+    selected: list[dict[str, Any]] = []
+    for item in merged:
+        slot = slot_of(item.get('kind', 'user'), float(item.get('importance', 0.5) or 0.5))
+        limit = SLOT_LIMITS.get(slot, 80)
+        used = slot_counts.get(slot, 0)
+        if used >= limit:
+            continue
+        # P-P2-7: 原先 `and selected` 让首条超槽记忆照常入选，打穿分槽预算；
+        # 现对每条（含首条）限长，单条最多占满一个槽。
+        text = str(item.get('text', ''))
+        if len(text) > limit:
+            text = text[:max(12, limit - 1)] + '…'
+            item['text'] = text
+        size = len(text)
+        if used + size > limit:
+            continue
+        slot_counts[slot] = used + size
+        item['slot'] = slot
+        selected.append(item)
+        if len(selected) >= top_k:
+            break
+    return selected
+
+
+def rerank(query: str, texts: list[str], config: dict[str, Any]) -> list[int] | None:
+    if not texts or not config.get('api_key'):
+        return None
+    try:
+        url = str(config.get('base_url', '')).rstrip('/') + '/rerank'
+        payload = json.dumps({
+            'model': config.get('model', 'bge-reranker-large'),
+            'query': query,
+            'documents': texts
+        }).encode('utf-8')
+        request = urllib.request.Request(
+            url, data=payload, method='POST',
+            headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + str(config['api_key'])}
+        )
+        data = json.loads(urllib.request.urlopen(request, timeout=30).read())
+        return [item['index'] for item in data.get('results', [])]
+    except Exception:
+        return None

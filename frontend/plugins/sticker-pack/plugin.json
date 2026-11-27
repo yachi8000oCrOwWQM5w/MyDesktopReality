@@ -1,0 +1,10 @@
+{
+  "id": "sticker-pack",
+  "name": "表情包（气泡配图）",
+  "version": "1.0.0",
+  "description": "在气泡里配一张表情包：聊天时按语境自动挑，提醒和待机自言自语用固定的两张。",
+  "author": "为你定制",
+  "main": "main.js",
+  "apiVersion": 1,
+  "pets": ["*"]
+}

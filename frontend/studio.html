@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!-- F-P2-40: 高权限 preload 页面补 CSP -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000" />
+<title>创作工坊</title>
+<style>
+  :root {
+    --bg: #f7f4f0; --surface: #fffdfb; --text: #2c2a2e; --muted: #7a756f;
+    --line: #e6e0d8; --accent: #7b6a9e; --accent-soft: #f0eaf7; --accent-strong: #5d4d80;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; padding: 18px 20px 24px; }
+  h1 { font-size: 19px; margin: 0 0 2px; font-weight: 650; letter-spacing: .3px; }
+  .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button { border: 0; background: transparent; padding: 9px 14px; cursor: pointer; color: var(--muted); font: inherit; font-size: 13px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs button.on { color: var(--accent-strong); border-bottom-color: var(--accent); font-weight: 600; }
+  .tabs button:hover:not(.on) { color: var(--text); }
+  .page { display: none; }
+  .page.on { display: block; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 15px 17px; margin-bottom: 13px; }
+  .card h2 { font-size: 14.5px; margin: 0 0 10px; font-weight: 620; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 7px 0; }
+  .row label { min-width: 74px; color: var(--muted); font-size: 13px; }
+  select, input[type=number], input[type=text], textarea { font: inherit; color: var(--text); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+  textarea { width: 100%; min-height: 96px; resize: vertical; line-height: 1.6; }
+  button.act { border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 8px; padding: 8px 16px; cursor: pointer; font: inherit; }
+  button.act:hover { background: var(--accent-strong); }
+  button.act:disabled { opacity: .5; cursor: not-allowed; }
+  button.ghost { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 8px; padding: 8px 14px; cursor: pointer; font: inherit; }
+  button.ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .hint { color: var(--muted); font-size: 12px; }
+  #roll { position: relative; height: 210px; background: #fbf9f7; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .gridline { position: absolute; left: 0; right: 0; height: 1px; background: #eee8e0; }
+  .barline { position: absolute; top: 0; bottom: 0; width: 1px; background: #e2dcd4; }
+  .note { position: absolute; background: linear-gradient(180deg, #9d8bc0, #7b6a9e); border-radius: 4px; box-shadow: 0 1px 3px rgba(90,70,130,.25); }
+  .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #e07b6a; display: none; }
+  .meta { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .progress { height: 4px; background: var(--line); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .progress > i { display: block; height: 100%; background: var(--accent); width: 0; }
+  .placeholder { text-align: center; color: var(--muted); padding: 46px 20px; }
+  .placeholder b { display: block; font-size: 16px; color: var(--text); margin-bottom: 8px; }
+  .msg { color: var(--accent-strong); font-size: 12.5px; min-height: 18px; margin-top: 6px; }
+  .verse { margin: 14px 0 18px; }
+  .verse h3 { font-size: 12px; color: var(--accent-strong); margin: 0 0 5px; letter-spacing: 1px; font-weight: 600; }
+  .verse p { margin: 2px 0; line-height: 1.85; color: var(--text); }
+
+  /* ===== NightCord 界面升级 v2 ===== */
+  .card { box-shadow: 0 2px 12px rgba(40,45,60,.05); }
+  .tabs button { border-radius: 8px 8px 0 0; padding: 10px 16px; }
+  button.act, .row button { transition: transform .1s, box-shadow .15s; }
+  button.act:hover, .row button:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(40,45,60,.12); }
+  textarea:focus, input:focus, select:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
+  .hint { background: var(--accent-soft); border-radius: 6px; padding: 3px 8px; }
+
+  /* ===== 结构重构：卡片层次 + 分组标题 ===== */
+  .page { display: none; }
+  .page.on { display: block; }
+  .card { position: relative; padding: 18px 20px; border-radius: 14px; margin-bottom: 15px; box-shadow: 0 2px 14px rgba(40,45,60,.06); }
+  .card::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 2px; background: var(--accent); }
+  .card h2 { font-size: 14.5px; font-weight: 700; padding-bottom: 9px; border-bottom: 1px solid var(--line); margin: 0 0 13px; }
+  .tabs { background: var(--accent-soft); padding: 5px; border-radius: 11px; }
+  .tabs button { padding: 9px 15px; border-radius: 8px; }
+  .tabs button.on { background: #fff; box-shadow: 0 2px 6px rgba(40,45,60,.1); }
+  button.act, .row button { transition: transform .1s, box-shadow .15s; }
+  button:hover:not(:disabled) { transform: translateY(-1px); }
+</style>
+</head>
+<body>
+  <h1>创作工坊</h1>
+  <p class="sub">每个人有自己的创作台。切到对应的角色，打开时会停在她的那一页。</p>
+  <div class="tabs" id="tabs">
+    <button data-page="kanade">奏 · 旋律</button>
+    <button data-page="mafuyu">真冬 · 写词</button>
+    <button data-page="leoneed">Leo/need · 乐队</button>
+    <button data-page="mizuki">瑞希 · 视频</button>
+  </div>
+
+  <!-- 奏：作曲台（原包完整系统） -->
+  <section class="page" id="page-kanade">
+    <div class="card placeholder">
+      <b>宵崎奏 · 作曲台</b>
+      写一段多轨乐谱，检查、编配、合成，导出 WAV。聊天模型写谱，本地合成不花钱。<br>
+      想自己写谱、看五线谱、导出 MIDI，用「乐谱合成器」。
+      <div style="margin-top:18px"><button class="act" id="kd-open">打开作曲台</button> <button class="ghost" id="kd-synth">乐谱合成器</button></div>
+    </div>
+  </section>
+
+  <!-- 真冬：写词本 -->
+  <section class="page" id="page-mafuyu">
+    <div class="card">
+      <h2>想写一首什么样的歌</h2>
+      <div class="row"><label>主题</label><input id="ly-topic" type="text" placeholder="比如：没能说出口的话、雨停之前的车站" style="flex:1; min-width:220px"></div>
+      <div class="row">
+        <label>情绪</label>
+        <select id="ly-mood"><option value="">（不指定）</option><option value="安静而压抑">安静而压抑</option><option value="温柔的释怀">温柔的释怀</option><option value="说不出口的喜欢">说不出口的喜欢</option><option value="孤独但不绝望">孤独但不绝望</option><option value="想重新开始">想重新开始</option></select>
+        <label>语言</label><select id="ly-lang"><option value="zh">中文</option><option value="ja">日文</option></select>
+        <label>曲风</label><select id="ly-style"><option value="">（不指定）</option><option value="抒情慢歌">抒情慢歌</option><option value="Nightcore">Nightcore</option><option value="摇滚">摇滚</option><option value="电子">电子</option></select>
+      </div>
+      <div class="row"><button class="act" id="ly-write">让真冬写词</button><button id="ly-from-song">根据曲子写词…</button><span class="hint">用现有聊天模型，几乎不花钱</span></div>
+      <div class="msg" id="ly-msg"></div>
+    </div>
+    <div class="card">
+      <h2>歌词 <span class="hint" id="ly-title" style="font-weight:400;margin-left:6px"></span></h2>
+      <div id="ly-output" class="hint" style="min-height:120px; white-space:pre-wrap; line-height:1.9">写好后会出现在这里。</div>
+      <div class="row" style="margin-top:12px"><button class="ghost" id="ly-export">导出 TXT</button><button class="ghost" id="ly-say">让她念一句</button></div>
+    </div>
+  </section>
+
+  <!-- Leo/need：跳到完整合奏窗口 -->
+  <section class="page" id="page-leoneed">
+    <div class="card placeholder">
+      <b>Leo/need · 一起合奏</b>
+      四人各写自己的声部，合成一首完整的曲子。
+      <div style="margin-top:18px"><button class="act" id="bd-open">打开合奏窗口</button></div>
+    </div>
+  </section>
+
+  <!-- 瑞希：视频工坊（独立窗口） -->
+  <section class="page" id="page-mizuki">
+    <div class="card placeholder">
+      <b>晓山瑞希 · 视频工坊</b>
+      把画好的图变成几秒的小视频（MiniMax-H3 图生视频）。<br>
+      <span style="color:#c65b6b">按秒计费，5 秒约 ¥3，点生成才会扣钱。</span>
+      <div style="margin-top:18px"><button class="act" id="vz-open">打开视频工坊</button></div>
+    </div>
+  </section>
+
+  <script src="studio/studio-ui.js"></script>
+<style id="nc-brand-style">
+</style>
+</body>
+</html>

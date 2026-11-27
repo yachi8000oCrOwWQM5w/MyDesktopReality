@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><!-- F-P2-40: 高权限 preload 页面补 CSP --><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000" /><title>25時、Nightcordで。</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;font-family:var(--font);font-size:13px;color:var(--text);background:var(--bg)}
+button{font:inherit;color:var(--text);background:transparent;border:0;cursor:pointer}
+#wrap{display:flex;height:100vh}
+
+#servers{width:68px;flex:none;background:var(--bg-deep);display:flex;flex-direction:column;align-items:center;gap:9px;padding:12px 0;overflow-y:auto}
+.svr{width:42px;height:42px;border-radius:50%;overflow:hidden;position:relative;background:var(--surface-hover);transition:border-radius .16s,border-color .16s;flex:none;border:2px solid transparent}
+.svr:hover,.svr.on{border-radius:14px;border-color:var(--accent)}
+.svr.off{opacity:.38;filter:grayscale(1)}
+.svr img{width:100%;height:100%;object-fit:cover;display:block}
+.svr .dot{position:absolute;right:-2px;bottom:-2px;width:11px;height:11px;border-radius:50%;background:var(--accent);border:2px solid var(--bg-deep)}
+.svr.off .dot{background:var(--text-tertiary)}
+.svr.home{display:grid;place-items:center;background:var(--accent-deep);color:var(--accent);font-weight:500;font-size:13px;border-radius:50%}
+.svr.home.on{border-radius:14px}
+.svr-sep{width:26px;height:1px;background:var(--line-soft);margin:3px 0;flex:none}
+/* 群图标：圆形里放简称 */
+.svr.guild{display:grid;place-items:center;background:var(--surface-solid);color:var(--text);font-size:11px;font-weight:600;cursor:pointer}
+.svr.guild.on{background:var(--accent-deep);color:var(--accent)}
+.svr.guild .gl{pointer-events:none}
+.svr.guild .dot{display:none}
+.svr.add{display:grid;place-items:center;background:transparent;color:var(--text-tertiary);font-size:21px;font-weight:300;cursor:pointer;border:2px dashed var(--line-soft)}
+.svr.add:hover{color:var(--accent);border-color:var(--accent);border-radius:14px}
+/* 侧栏底部：「工具与设置」入口 + 向上弹出的浮层（不挤压下面的设置项） */
+#sideFoot{padding:8px 10px;border-top:1px solid var(--line-soft);display:flex;flex-direction:column;gap:4px;position:relative}
+#sideFoot .primaryEntry{text-align:left;padding:8px 11px;border-radius:var(--radius-control);color:var(--text-secondary);font-size:12.5px;font-weight:500}
+#sideFoot .primaryEntry:hover{background:var(--surface-hover);color:var(--text)}
+/* 弹出层：从按钮上方浮起，浮在成员列表之上；max-height 限高+内部滚动 */
+#toolPanel{
+  display:none;position:absolute;left:10px;right:10px;bottom:calc(100% - 4px);
+  z-index:20;flex-direction:column;gap:2px;padding:8px 6px;
+  background:var(--surface-solid, var(--surface));border:1px solid var(--line);
+  border-radius:12px;box-shadow:0 10px 32px rgba(0,0,0,.22),0 2px 8px rgba(0,0,0,.10);
+  max-height:min(560px,72vh);overflow-y:auto;
+}
+#toolPanel.show{display:flex}
+#toolPanel .grp{font-size:11px;color:var(--text-secondary);padding:8px 11px 4px;letter-spacing:.05em;font-weight:600}
+#toolPanel button{text-align:left;padding:8px 11px;border-radius:var(--radius-control);color:var(--text);font-size:12.5px;font-weight:500}
+#toolPanel button:hover{background:var(--surface-hover);color:var(--accent-strong, var(--accent))}
+/* 提示字加深：浅色主题下原 tertiary 太淡看不清 */
+#toolPanel button .hintx{color:var(--text);font-size:11.5px;margin-left:6px;opacity:.92;display:block;line-height:1.4;margin-top:2px}
+
+#channels{width:208px;flex:none;background:var(--bg-deep);border-right:1px solid var(--line-soft);display:flex;flex-direction:column}
+#brand{padding:16px 14px 14px;border-bottom:1px solid var(--line-soft)}
+#brand b{display:block;font-size:14px;font-weight:500;line-height:1.35}
+#brand small{display:block;color:var(--text-tertiary);font-size:11px;margin-top:3px}
+#roster{flex:1;overflow-y:auto;padding:12px 8px}
+.cat{font-size:11px;color:var(--text-tertiary);padding:4px 8px 7px;letter-spacing:.04em}
+.chan{display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border-radius:var(--radius-control);color:var(--text-secondary);text-align:left;margin-bottom:2px;transition:background .12s,color .12s}
+.chan:hover{background:var(--surface-hover);color:var(--text)}
+.chan.on{background:var(--accent-deep);color:var(--accent)}
+.chan img{width:22px;height:22px;border-radius:50%;object-fit:cover;flex:none}
+.chan.off img{filter:grayscale(1);opacity:.5}
+.chan .hash{width:22px;text-align:center;color:var(--text-tertiary);font-size:14px;flex:none}
+.chan.on .hash{color:var(--accent)}
+.chan .nm{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.chan .st{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+.chan .cnt{margin-left:auto;font-size:11px;color:var(--text-tertiary);background:var(--surface-hover);border-radius:9px;padding:0 6px;line-height:17px;flex:none}
+/* 成员卡片：选中后展开操作区（参考原包乐队群） */
+.memWrap{margin-bottom:2px;border-radius:var(--radius-control)}
+.memWrap.sel{background:var(--accent-deep)}
+.memWrap .ctl{display:none;gap:12px;padding:2px 9px 6px 39px}
+.memWrap.sel .ctl{display:flex}
+.memWrap .ctl a{font-size:11.5px;color:var(--accent);cursor:pointer}
+.memWrap .ctl a:hover{text-decoration:underline}
+.chan.off .st{background:var(--text-tertiary)}
+
+#main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
+#head{height:50px;flex:none;display:flex;align-items:center;gap:10px;padding:0 18px;border-bottom:1px solid var(--line-soft)}
+#head .t{flex:1;font-size:14px;font-weight:500}
+#head .t::before{content:'#';color:var(--text-tertiary);margin-right:5px}
+#head button{font-size:12px;color:var(--text-secondary);padding:5px 11px;border:1px solid var(--line-soft);border-radius:var(--radius-control)}
+#head button:hover{border-color:var(--accent);color:var(--accent)}
+#log{flex:1;overflow-y:auto;padding:18px 20px}
+#log .hint{margin:auto;text-align:center;color:var(--text-tertiary);font-size:12px}
+.day{text-align:center;color:var(--text-tertiary);font-size:11px;margin:12px 0 18px;position:relative}
+.day::before,.day::after{content:'';position:absolute;top:50%;width:22%;height:1px;background:var(--line-soft)}
+.day::before{left:0}.day::after{right:0}
+.line{display:flex;gap:12px;margin:14px 0;align-items:flex-start}
+.line img{width:38px;height:38px;border-radius:50%;object-fit:cover;flex:none;margin-top:2px}
+.line .body{max-width:74%;min-width:0}
+.line .who{font-size:12.5px;color:var(--text-secondary);margin-bottom:4px}
+.line .who b{font-weight:500}
+.line .txt{background:var(--surface);border:1px solid var(--line-soft);border-radius:3px 12px 12px 12px;padding:9px 13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.line.me{flex-direction:row-reverse}
+.line.me .txt{background:var(--bubble-user);border-color:transparent;color:var(--bubble-user-text);border-radius:12px 3px 12px 12px}
+.line.me .who{text-align:right}
+.line .ja{font-size:11.5px;color:var(--text-tertiary);margin-top:7px;padding-top:6px;border-top:1px solid var(--line-soft)}
+.line.me .ja{color:var(--bubble-user-text);opacity:.75}
+.speak{margin-left:8px;font-size:12px;color:var(--accent);vertical-align:middle}
+#typing{height:20px;padding:0 20px;color:var(--text-tertiary);font-size:11.5px}
+#compose{flex:none;padding:10px 18px 16px}
+#targets{display:flex;gap:6px;margin-bottom:9px;flex-wrap:wrap}
+.chip{border:1px solid var(--line-soft);border-radius:999px;padding:4px 12px;font-size:11.5px;color:var(--text-tertiary);cursor:pointer;background:transparent}
+.chip:hover{border-color:var(--accent);color:var(--text)}
+.chip.on{background:var(--accent-deep);border-color:var(--accent);color:var(--accent)}
+.chip.off{opacity:.42}
+#row{display:flex;gap:8px;align-items:center}
+#input{flex:1;resize:none;height:46px;background:var(--surface);border:1px solid var(--line-soft);border-radius:var(--radius-control);color:var(--text);font:inherit;padding:12px 13px;outline:none}
+#input:focus{border-color:var(--accent)}
+#chatImg{display:none;width:40px;height:40px;flex:none;border-radius:8px;overflow:hidden;position:relative;cursor:pointer;border:1px solid var(--accent)}
+#chatImg.show{display:block}
+#chatImg img{width:100%;height:100%;object-fit:cover}
+#chatImg span{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.5);color:#fff;opacity:0}
+#chatImg:hover span{opacity:1}
+#picBtn{padding:10px;color:var(--text-secondary);border:1px solid var(--line-soft);border-radius:var(--radius-control)}
+#picBtn:hover{color:var(--accent);border-color:var(--accent)}
+#send{background:var(--accent);color:var(--bg-deep);border-radius:var(--radius-control);padding:0 20px;height:46px;font-weight:500}
+#send:hover{background:var(--accent-strong)}
+#err{color:#d97a8a;font-size:11.5px;min-height:16px;padding:3px 2px 0}
+
+#settings,#channelDlg,#guildDlg{position:fixed;inset:0;background:rgba(4,10,14,.66);display:none;align-items:center;justify-content:center;z-index:10}
+#settings.show,#channelDlg.show,#guildDlg.show{display:flex}
+#cdbox,#gdbox{width:min(460px,94vw);max-height:92vh;overflow:auto;background:var(--surface-solid);border:1px solid var(--line);border-radius:var(--radius-panel);padding:20px 24px}
+.cdmembers{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.cdmem{display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:18px;cursor:pointer;font-size:12.5px;color:var(--text-secondary);user-select:none}
+.cdmem img{width:20px;height:20px;border-radius:50%}
+.cdmem.sel{border-color:var(--accent);background:var(--accent-deep);color:var(--accent)}
+#sbox{width:min(660px,94vw);max-height:92vh;overflow:auto;background:var(--surface-solid);border:1px solid var(--line);border-radius:var(--radius-panel);padding:20px 24px}
+#sbox h2{margin:0 0 4px;font-size:17px;font-weight:500}
+#sbox h3{margin:18px 0 8px;font-size:13.5px;color:var(--accent);font-weight:500}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 14px}
+.grid .f{display:flex;flex-direction:column;gap:4px}
+.grid .f.w{grid-column:1/-1}
+.f label{font-size:12px;color:var(--text-secondary)}
+.f .hint{font-size:11px;color:var(--text-tertiary)}
+.voices{display:grid;grid-template-columns:100px 1fr;gap:6px 10px;align-items:center}
+.sfoot{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;align-items:center}
+.sfoot .msg{flex:1;margin:0}
+::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+</style></head>
+<body>
+<div id="wrap">
+  <nav id="servers">
+    <div id="serverChars" style="display:flex;flex-direction:column;align-items:center;gap:9px;width:100%"></div>
+  </nav>
+  <aside id="channels">
+    <div id="brand"><b>25時、Nightcordで。</b><small>Nightcord 语音频道 · 五人在</small></div>
+    <div id="roster"></div>
+    <div id="sideFoot">
+      <button id="newChannel" class="primaryEntry">+ 新建频道</button>
+      <button id="openTools" class="primaryEntry">工具与设置 <span style="float:right;color:var(--text-tertiary)" id="toolsArrow">▸</span></button>
+      <div id="toolPanel">
+        <div class="grp">创作工具箱</div>
+        <button id="openMusic">电子琴 <span class="hintx">写谱 / 弹奏 / 导出</span></button>
+        <button id="openGuitar">电吉他 <span class="hintx">写谱 / 弹奏 / 导出</span></button>
+        <button id="openBass">贝斯 <span class="hintx">写谱 / 弹奏 / 导出</span></button>
+        <button id="openDrum">架子鼓 <span class="hintx">打谱 / 节拍器 / 导出</span></button>
+        <button id="openLyrics">写歌词 <span class="hintx">分析曲子 / 填词</span></button>
+        <button id="openPaint">画室 <span class="hintx">文生图 / 图生图 / 曲生图</span></button>
+        <button id="openStudio">创作工坊 <span class="hintx">写词 / 做视频</span></button>
+        <button id="openJam">合奏 <span class="hintx">四声部 / 拆谱</span></button>
+        <button id="openMV">视频工坊 <span class="hintx">剪辑 / 配乐 / 字幕</span></button>
+        <div class="grp">设置</div>
+        <button id="openSettings">团队设置</button>
+        <button id="openGuild">新建 / 编辑群</button>
+      </div>
+    </div>
+  </aside>
+  <main id="main">
+    <div id="head"><span class="t" id="title">大家</span><button id="stop">停一下</button><button id="clear">清空记录</button></div>
+    <div id="log"></div>
+    <div id="typing"></div>
+    <div id="compose">
+      <div id="targets"></div>
+      <div id="row">
+        <div id="chatImg" title="点一下取消图片"><img alt=""><span>×</span></div>
+        <textarea id="input" maxlength="500" placeholder="说点什么…（Enter 发送，Shift+Enter 换行，可拖图/粘贴）"></textarea>
+        <button id="picBtn" title="发图片"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></button>
+        <input id="imgFile" type="file" accept="image/*" hidden>
+        <button id="send">发送</button>
+      </div>
+      <div id="err"></div>
+    </div>
+  </main>
+</div>
+
+<div id="settings"><div id="sbox">
+  <h2>团队设置</h2>
+  <div class="sub">称呼、音色和模型档位在这里统一设置。密钥只保存在本机，留空表示不改。</div>
+  <h3>称呼</h3>
+  <div class="grid">
+    <div class="f"><label>大家怎么称呼你</label><input id="s_name" maxlength="20"></div>
+    <div class="f"><label>日语称呼（念出来用）</label><input id="s_jaName" maxlength="30"></div>
+  </div>
+  <h3>模型档位</h3>
+  <div class="grid"><div class="f w"><label>当前档位</label><select id="s_profile"></select><span class="hint">切换只换地址/密钥/模型，不改人设和记忆。</span></div></div>
+  <h3>每个人的音色（日语 TTS）</h3>
+  <div class="grid"><div class="f w"><div class="voices" id="voices"></div><span class="hint">有音色的角色会开口念日语；没填的只显示文字。</span></div></div>
+  <h3>群聊</h3>
+  <div class="grid"><div class="f"><label>每轮最多几句</label><select id="s_maxLines"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div>
+    <div class="f"><label>空闲时自己聊</label><select id="s_ambient"><option value="off">不聊</option><option value="rare">很少</option><option value="sometimes" selected>偶尔</option><option value="often">经常</option></select><span class="hint">群里安静一阵后，她们会自己接话。不写进记录，刷新即消失。</span></div></div>
+  <div class="sfoot"><div class="msg" id="smsg"></div><button id="scancel">关闭</button><button id="ssave" class="primary">保存</button></div>
+</div></div>
+
+<div id="channelDlg"><div id="cdbox">
+  <h2 id="cdTitle">新建频道</h2>
+  <div class="sub">频道只分开话题，群里的人都在，不需要再选成员。</div>
+  <div class="f" style="margin:14px 0 10px"><label>频道名</label><input id="cdName" maxlength="20" placeholder="比如：作曲组"></div>
+  <div class="sfoot"><div class="msg" id="cdMsg"></div><button id="cdCancel">取消</button><button id="cdSave" class="primary">创建</button></div>
+</div></div>
+
+<div id="guildDlg"><div id="gdbox">
+  <h2 id="gdTitle">新建群</h2>
+  <div class="sub">群决定「谁在」。选好成员后，可以再在群里开几个频道分话题。</div>
+  <div class="f" style="margin:14px 0 8px"><label>群名</label><input id="gdName" maxlength="24" placeholder="比如：放学后的练习室"></div>
+  <div class="f" style="margin:0 0 10px"><label>简称</label><input id="gdShort" maxlength="4" placeholder="显示在左侧圆形图标上，留空自动取群名前几个字"></div>
+  <div class="sub">成员（至少选一位）</div>
+  <div id="gdMembers" class="cdmembers"></div>
+  <div class="sfoot"><div class="msg" id="gdMsg"></div><button id="gdCancel">取消</button><button id="gdDelete" class="ghost" style="display:none">删除群</button><button id="gdSave" class="primary">创建</button></div>
+</div></div>
+<script src="theme.js"></script>
+<script src="group.js"></script>
+<style id="nc-brand-style">
+</style>
+</body></html>

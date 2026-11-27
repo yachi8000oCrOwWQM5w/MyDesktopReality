@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <!-- F-P2-40: 高权限 preload 页面补 CSP 限制脚本/连接来源；本页脚本为内联，故 script-src 保留 'unsafe-inline' -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000" />
+  <title>运行日志</title>
+  <style>
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      font-family: "Microsoft YaHei UI", "Microsoft YaHei", monospace;
+      background: #fafafa; color: #222; font-size: 12px;
+    }
+    .head {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 12px; border-bottom: 1px solid #ddd; background: #fff;
+    }
+    .head h1 { font-size: 14px; font-weight: 500; margin: 0; flex: 1; }
+    button {
+      padding: 5px 10px; font-size: 12px; border: 1px solid #ccc;
+      background: #fff; border-radius: 6px; cursor: pointer;
+    }
+    button:hover { border-color: #185fa5; }
+    #list { padding: 10px 12px; }
+    .entry {
+      background: #fff; border: 1px solid #e0e0e0; border-left: 3px solid #b0475a;
+      border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;
+    }
+    .meta { color: #888; font-size: 11px; margin-bottom: 4px; }
+    .msg { white-space: pre-wrap; word-break: break-all; line-height: 1.5; }
+    .empty { color: #888; text-align: center; padding: 40px; }
+  </style>
+  <link rel="icon" href="assets/icons/kanade.ico" />
+  <link rel="stylesheet" href="theme.css" />
+</head>
+<body>
+  <div class="head">
+    <h1>运行日志</h1>
+    <button id="refresh">刷新</button>
+    <button id="copy">复制全部</button>
+    <button id="clear">清空</button>
+  </div>
+  <div id="list"></div>
+  <script>
+    const API = 'http://127.0.0.1:8000';
+    const list = document.getElementById('list');
+    let entries = [];
+    // F-P2-32: 字段转义，避免 item.at / item.source 含尖括号时跳出 innerHTML
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    function render() {
+      if (!entries.length) {
+        list.innerHTML = '<div class="empty">暂无错误</div>';
+        return;
+      }
+      list.innerHTML = entries.slice().reverse().map(function (item) {
+        return '<div class="entry"><div class="meta">' + esc(item.at) + ' · ' + esc(item.source) + '</div>' +
+          '<div class="msg"></div></div>';
+      }).join('');
+      const nodes = list.querySelectorAll('.msg');
+      entries.slice().reverse().forEach(function (item, i) { nodes[i].textContent = item.message; });
+    }
+
+    async function load() {
+      try {
+        const response = await fetch(API + '/api/errors');
+        const data = await response.json();
+        if (!response.ok) throw new Error((data && data.error) || '加载失败'); // F-P2-32: 检查 response.ok
+        entries = data.errors || [];
+        render();
+      } catch (error) {
+        // F-P2-32: 错误信息用 textContent，避免把后端文案当 HTML 解析
+        list.textContent = '';
+        const div = document.createElement('div');
+        div.className = 'empty';
+        div.textContent = '连不上后端：' + error.message;
+        list.appendChild(div);
+      }
+    }
+
+    document.getElementById('refresh').addEventListener('click', load);
+    document.getElementById('clear').addEventListener('click', async function () {
+      const resp = await fetch(API + '/api/errors/clear', { method: 'POST' });
+      if (!resp.ok) { alert('清空失败'); return; } // F-P2-32
+      await load();
+    });
+    document.getElementById('copy').addEventListener('click', async function () {
+      const text = entries.map(function (e) { return e.at + ' [' + e.source + '] ' + e.message; }).join('\n\n');
+      try { await navigator.clipboard.writeText(text); } catch (error) { alert('复制失败：' + error.message); }
+    });
+
+    // F-P2-32: setInterval 无清理、不防重入；改为完成后再排下一次并防止并发
+    let loading = false;
+    async function tick() {
+      if (!loading) {
+        loading = true;
+        try { await load(); } catch (e) {} finally { loading = false; }
+      }
+      setTimeout(tick, 5000);
+    }
+    tick();
+  </script>
+  <script src="theme.js"></script>
+</body>
+</html>

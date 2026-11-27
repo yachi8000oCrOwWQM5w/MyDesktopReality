@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000" />
+<title>小游戏</title>
+<style>
+  :root { --bg:#f7f4f0; --surface:#fffdfb; --text:#2c2a2e; --muted:#7a756f; --line:#e6e0d8;
+    --accent:#7b6a9e; --accent-soft:#f0eaf7; --accent-strong:#5d4d80; --radius:12px; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.6 "Microsoft YaHei","PingFang SC",system-ui,sans-serif; padding:16px 20px 24px; }
+  h1 { font-size:19px; margin:0 0 2px; font-weight:650; }
+  .sub { color:var(--muted); font-size:12.5px; margin:0 0 12px; }
+  .tabs { display:flex; gap:6px; border-bottom:1px solid var(--line); margin-bottom:14px; flex-wrap:wrap; }
+  .tabs button { border:0; background:transparent; padding:9px 14px; cursor:pointer; color:var(--muted); font:inherit; font-size:13px; border-bottom:2px solid transparent; margin-bottom:-1px; }
+  .tabs button.on { color:var(--accent-strong); border-bottom-color:var(--accent); font-weight:600; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:14px 16px; margin-bottom:12px; }
+  .card h2 { font-size:14.5px; margin:0 0 9px; font-weight:620; }
+  .row { display:flex; align-items:center; gap:9px; flex-wrap:wrap; margin:7px 0; }
+  button { border:1px solid var(--line); background:#fff; color:var(--text); border-radius:8px; padding:7px 13px; cursor:pointer; font:inherit; }
+  button:hover:not(:disabled) { border-color:var(--accent); color:var(--accent-strong); }
+  button.act { border-color:var(--accent); background:var(--accent); color:#fff; }
+  button.act:hover { background:var(--accent-strong); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .seat { display:inline-flex; align-items:center; gap:5px; border:1px solid var(--line); border-radius:18px; padding:4px 11px; margin:3px; cursor:pointer; font-size:12.5px; background:#fff; }
+  .seat.on { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-strong); font-weight:600; }
+  .seat.guest { color:var(--muted); border-style:dashed; }
+  .board { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; min-height:180px; }
+  .status { color:var(--muted); font-size:12.5px; min-height:20px; margin:6px 0; }
+  .log { background:#fff; border:1px solid var(--line); border-radius:8px; padding:9px 11px; max-height:170px; overflow:auto; font-size:12.5px; line-height:1.75; }
+  .log div { border-bottom:1px dashed var(--line); padding:2px 0; }
+  .log div:last-child { border:0; }
+  .chatbox { display:flex; gap:7px; margin-top:8px; }
+  .chatbox input { flex:1; }
+  input,select { font:inherit; color:var(--text); background:#fff; border:1px solid var(--line); border-radius:8px; padding:6px 9px; }
+  .cards { display:flex; flex-wrap:wrap; gap:4px; margin:8px 0; }
+  .card-mini { border:1px solid var(--line); background:#fff; border-radius:6px; padding:4px 7px; font-size:12px; cursor:pointer; min-width:34px; text-align:center; }
+  .card-mini:hover { border-color:var(--accent); }
+  .card-mini.sel { background:var(--accent-soft); border-color:var(--accent); font-weight:700; }
+  .card-mini.red { color:#c0392b; }
+  .card-mini.wild { background:linear-gradient(135deg,#e74c3c,#3498db,#2ecc71,#f1c40f); color:#fff; font-weight:700; border-color:#888; }
+  .grid { display:grid; gap:2px; width:max-content; }
+  .cell { width:23px; height:23px; border:1px solid #d8cfc0; background:#f3ead9; border-radius:3px; cursor:pointer; padding:0; font-size:0; }
+  /* 棋子画成实心圆：黑子深灰、白子纯白带深色描边，浅色棋盘上也看得清 */
+  .cell.b::after, .cell.w::after { content:""; display:block; width:17px; height:17px; border-radius:50%; margin:2px; }
+  .cell.b::after { background:#222; box-shadow:inset 0 -2px 3px rgba(255,255,255,.18), 0 1px 2px rgba(0,0,0,.35); }
+  .cell.w::after { background:#fff; border:2px solid #555; box-sizing:border-box; box-shadow:inset 0 -2px 3px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); }
+  .stone-legend { display:flex; gap:16px; align-items:center; font-size:12.5px; color:var(--muted); margin-top:7px; }
+  .stone-legend i { display:inline-block; width:12px; height:12px; border-radius:50%; vertical-align:-2px; margin-right:4px; }
+  .stone-legend .k { background:#222; }
+  .stone-legend .w { background:#fff; border:2px solid #555; box-sizing:border-box; }
+  .rank { font-size:12.5px; color:var(--muted); }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<h1>小游戏</h1>
+<p class="sub">本地规则 · 不调用模型 · 不花 token。玩家可参与或围观，人不够自动补临时玩家。</p>
+<div class="tabs" id="tabs">
+  <button data-game="lobby" class="on">大厅</button>
+  <button data-game="gomoku">五子棋</button>
+  <button data-game="ddz">斗地主</button>
+  <button data-game="ludo">飞行棋</button>
+  <button data-game="uno">UNO</button>
+</div>
+
+<section id="pane-lobby">
+  <div class="card">
+    <h2>开一局</h2>
+    <div class="row"><label>游戏</label><select id="sel-game">
+      <option value="gomoku">五子棋 · 2 人</option>
+      <option value="ddz">斗地主 · 3 人</option>
+      <option value="ludo">飞行棋 · 4 人</option>
+      <option value="uno">UNO · 5 人</option>
+    </select><button id="btn-roster" class="ghost">刷新角色</button></div>
+    <div class="row"><label>参加者</label><span id="seats"></span></div>
+    <div class="status" style="margin-top:-2px">点角色名字可多选，人数不够会自动补临时玩家。</div>
+    <div class="row" style="margin-top:10px">
+      <label style="min-width:auto"><input type="checkbox" id="chk-spectate"> 围观模式（我不下，角色自己对局）</label>
+      <label style="min-width:auto"><input type="checkbox" id="chk-talk" checked> 角色发言（由模型决定要不要说）</label>
+      <label style="min-width:auto">AI 速度 <select id="sel-speed">
+        <option value="550">快</option><option value="900" selected>中</option><option value="1800">慢</option>
+      </select></label>
+      <label style="min-width:auto"><input type="checkbox" id="chk-sound" checked> 音效</label>
+      <label style="min-width:auto">音量 <input type="range" id="rng-volume" min="0" max="100" value="35" style="width:70px"></label>
+    </div>
+    <div class="status" id="lobby-status"></div>
+    <button id="btn-start" class="act">开始</button>
+  </div>
+  <div class="card">
+    <h2>胜场榜</h2>
+    <div class="rank" id="rank"></div>
+  </div>
+</section>
+
+<section id="pane-game" class="hidden">
+  <div class="card">
+    <h2 id="game-title"></h2>
+    <div class="status" id="game-status"></div>
+    <div id="game-area" class="board"></div>
+    <div class="row" id="game-actions" style="margin-top:9px"></div>
+  </div>
+  <div class="card">
+    <h2>对局聊天</h2>
+    <div class="log" id="chat-log"></div>
+    <div class="chatbox"><input id="chat-input" maxlength="120" placeholder="说点什么…" /><button id="chat-send">发送</button></div>
+  </div>
+  <div class="row"><button id="btn-back" class="ghost">返回大厅</button></div>
+</section>
+
+<script src="games-rules.js"></script>
+<script src="games.js"></script>
+</body>
+</html>

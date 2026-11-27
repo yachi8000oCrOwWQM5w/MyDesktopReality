@@ -1,0 +1,10 @@
+{
+  "id": "language-demo",
+  "name": "多语言示例（韩语）",
+  "version": "1.0.0",
+  "description": "演示插件如何给桌宠增加一门新语言：注册后右键「说话语言」会出现韩语，字幕和 TTS 都用它。",
+  "author": "NightCord5",
+  "main": "main.js",
+  "apiVersion": 1,
+  "pets": ["*"]
+}

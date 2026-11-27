@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <!-- F-P2-40: 与项目其它高权限 preload 窗口统一 CSP；设置页不使用 new Function，故不放 unsafe-eval -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000;" />
+  <meta charset="UTF-8" />
+  <title>偏好设置</title>
+  <link rel="stylesheet" href="theme.css" />
+  <style>
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+      background: var(--bg); color: var(--text); font-size: 13px;
+    }
+    .wrap { padding: 14px 18px 22px; box-sizing: border-box; }
+    h1 { font-size: 16px; margin: 0 0 4px; font-weight: 500; }
+    .sub { color: #777; font-size: 12px; margin-bottom: 12px; }
+    fieldset {
+      border: 1px solid var(--line); border-radius: 10px; background: var(--surface-solid);
+      margin: 0 0 10px; padding: 10px 12px 12px;
+    }
+    legend { font-weight: 500; padding: 0 6px; }
+    .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+    .row label { width: 96px; flex: none; color: #555; }
+    .row input, .row textarea {
+      flex: 1; min-width: 0; padding: 6px 8px; font-size: 13px;
+      border: 1px solid var(--line); border-radius: 6px; background: var(--surface-solid);
+      font-family: inherit;
+    }
+    .row textarea { resize: vertical; min-height: 56px; line-height: 1.5; }
+    .hint { font-size: 11px; color: #888; margin-top: 4px; }
+    .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+    button {
+      padding: 7px 16px; font-size: 13px; border-radius: 7px; cursor: pointer;
+      border: 1px solid var(--text-info); background: var(--background-info); color: var(--text-info);
+    }
+    button.secondary { border-color: var(--line); background: var(--surface-solid); color: #444; }
+    #status { font-size: 12px; color: #555; margin-right: auto; align-self: center; }
+    .keyhint { font-size: 11px; color: var(--text-success); }
+  </style>
+  <link rel="icon" href="assets/icons/kanade.ico" />
+</head>
+<body>
+  <div class="wrap">
+    <h1>偏好设置</h1>
+    <div class="sub">密钥只存在本机 config.json，不会显示在窗口里；留空表示沿用已保存的值。</div>
+
+    <fieldset id="storage-section">
+      <legend>数据与存储</legend>
+      <div class="row"><label>存放位置</label><input id="data-dir" readonly placeholder="默认（C 盘用户目录）" style="flex:1; min-width:0" /><button id="data-dir-pick" type="button">选择…</button></div>
+      <div class="hint" style="margin:0">密钥、记忆、插件都放在这里。默认在系统盘，若不想占用 C 盘，可选 D 盘等位置；选好后点下面的「应用目录」，会把已有数据搬过去。</div>
+      <div class="row"><button id="data-dir-apply" type="button" class="secondary">应用目录并迁移</button><span id="data-dir-status" style="margin-left:8px; color:var(--accent)"></span></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>角色</legend>
+      <div class="row"><label>她怎么叫你</label><input id="user-name" maxlength="12" placeholder="空 = 叫“你”" /></div>
+      <div class="row"><label>角色名</label><input id="char-name" /></div>
+      <div class="row"><label>人设 / 口吻</label><textarea id="persona"></textarea></div>
+      <div class="hint">人设里写 {name} 会自动换成上面的称呼，回复格式由程序自动接在后面，不用写。</div>
+    </fieldset>
+
+    <fieldset>
+      <legend>外观主题</legend>
+      <div class="row"><label>主题</label><select id="theme-select"><option value="dark">深夜电台（深色）</option><option value="light">晨间纸白（浅色）</option><option value="auto">跟随系统</option></select></div>
+      <div class="hint" style="margin:0">深色是暖深蓝配青绿与琥珀；浅色是暖纸白配深青绿。跟随系统会自动切换。</div>
+    </fieldset>
+
+    <fieldset>
+      <legend>模型档位</legend>
+      <div class="row"><label>当前档位</label><select id="provider-profile"></select><button id="provider-switch" type="button">切换</button></div>
+      <div class="hint">自有网关（自建/学校/公司内部）免费但会限流；官方 API 不限量、需自己填密钥。切换只换地址/密钥/模型，不改人设、记忆和回复长度。填好官方档位后切过去即可。</div>
+      <div class="row"><label>API 文档</label><button id="open-api-docs" type="button" class="secondary">打开 DeepSeek API 文档（查地址 / 模型名）↗</button></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>聊天模型</legend>
+      <div class="row"><label>API 地址</label><input id="llm-base" /></div>
+      <div class="row"><label>模型名</label><input id="llm-model" /></div>
+      <div class="row"><label>回复长度上限</label><input id="llm-max-tokens" type="number" min="100" max="8000" /><span class="hint" style="margin:0">token 数，越大回复越长</span></div>
+      <div class="row"><label>API 密钥</label><input id="llm-key" type="password" placeholder="留空则不改" /><span class="keyhint" id="llm-key-hint"></span></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>语音识别 ASR</legend>
+      <div class="row"><label>API 地址</label><input id="asr-base" /></div>
+      <div class="row"><label>模型名</label><input id="asr-model" /></div>
+      <div class="row"><label>API 密钥</label><input id="asr-key" type="password" placeholder="留空则不改" /><span class="keyhint" id="asr-key-hint"></span></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>看图（视觉模型）</legend>
+      <div class="row"><label>API 地址</label><input id="vision-base" /></div>
+      <div class="row"><label>模型名</label><input id="vision-model" /></div>
+      <div class="row"><label>API 密钥</label><input id="vision-key" type="password" placeholder="留空则不改" /><span class="keyhint" id="vision-key-hint"></span></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>语音合成 TTS</legend>
+      <div class="row"><label>启用</label><input id="tts-enabled" type="checkbox" style="flex:none" /></div>
+      <div class="row"><label>提供方</label><select id="tts-provider"><option value="edge">Edge TTS（免费公共声库）</option><option value="minimax">MiniMax 语音（原生，音色克隆）</option><option value="openai">OpenAI 兼容（硅基流动 / 其它克隆音色）</option></select></div>
+      <div class="hint" style="margin:0 0 6px">Edge 免费但像朗读。MiniMax 用原生 T2A v2 接口（和 SEKAI 桌宠团一样），音色 ID 需先在 MiniMax 官网做好；硅基流动选「OpenAI 兼容」即可。</div>
+
+      <!-- 按角色管理音色：内置角色 + 角色包统一列出 -->
+      <fieldset style="margin:6px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
+        <legend style="padding:0 4px;font-weight:600">角色音色（每人可不同）</legend>
+        <div class="hint" style="margin:0 0 8px">每个角色可以单独设音色，改完立即生效。下拉里是可用音色；「跟随默认」表示用下面全局的「日语音色」。角色包里的新角色同样会出现在这里。</div>
+        <div id="char-voice-list" style="max-height:230px;overflow:auto"></div>
+        <div class="row" style="margin:6px 0 0"><button id="char-voice-refresh" type="button" class="secondary">刷新角色</button><span class="hint" id="char-voice-status" style="margin:0"></span></div>
+      </fieldset>
+
+      <div class="row"><label>音色预设</label><select id="tts-preset"><option value="">— 手动填写 —</option><option value="edge:ja-JP-NanamiNeural">Edge · 日语 Nanami（女）</option><option value="edge:ja-JP-KeitaNeural">Edge · 日语 Keita（男）</option><option value="minimax:speech-2.8-hd">MiniMax · speech-2.8-hd（填你自己的音色 ID）</option><option value="minimax:speech-2.8-turbo">MiniMax · speech-2.8-turbo（更快）</option><option value="minimax:speech-2.6-hd">MiniMax · speech-2.6-hd（高相似）</option><option value="sf:FunAudioLLM/CosyVoice2-0.5B:claire">硅基 · claire 温柔女声</option><option value="sf:FunAudioLLM/CosyVoice2-0.5B:diana">硅基 · diana 欢快女声</option><option value="sf:FunAudioLLM/CosyVoice2-0.5B:anna">硅基 · anna 沉稳女声</option><option value="sf:FunAudioLLM/CosyVoice2-0.5B:alex">硅基 · alex 沉稳男声</option></select></div>
+      <div class="row"><label>日语音色</label><input id="tts-voice" placeholder="ja-JP-NanamiNeural 或 speech:..." /></div>
+      <div class="row"><label>中文音色（Edge）</label><input id="tts-zh-voice" placeholder="zh-CN-XiaoxiaoNeural" /></div>
+      <div class="row"><label>语速（Edge）</label><input id="tts-rate" placeholder="+0%，如 +10% / -10%" /></div>
+      <div class="row"><label>音量（Edge）</label><input id="tts-volume" placeholder="+0%，如 +10% / -10%" /></div>
+      <div class="openai-tts" style="display:none">
+        <div class="row"><label>API 地址</label><input id="tts-base" placeholder="https://api.minimaxi.com 或 https://api.siliconflow.cn/v1" /></div>
+        <div class="row"><label>API 密钥</label><input id="tts-key" type="password" placeholder="留空则不改" /><span class="keyhint" id="tts-key-hint"></span></div>
+        <div class="row"><label>模型</label><input id="tts-model" placeholder="speech-2.8-hd 或 FunAudioLLM/CosyVoice2-0.5B" /></div>
+        <div class="row"><label>GroupId（MiniMax）</label><input id="tts-group" placeholder="MiniMax 的 GroupId，可不填" /></div>
+        <div class="row"><label>语种增强</label><input id="tts-lang-boost" placeholder="Japanese / Chinese / auto，可留空" /></div>
+        <div class="row"><label>语速倍数</label><input id="tts-speed" placeholder="1.0" /></div>
+        <div class="row sf-only"><label>音量增益 dB</label><input id="tts-gain" placeholder="0，范围 -10~10" /></div>
+        <div class="row"><label>情绪</label><input id="tts-emotion" placeholder="happy / sad / angry，可留空" /></div>
+
+        <fieldset class="sf-only" style="margin-top:8px">
+          <legend>声音克隆（需实名认证）</legend>
+          <div class="hint" style="margin:0 0 6px">上传参考音频 + 填它的原文，注册成专属音色。短音频（8–10 秒）适合硅基流动，长音频适合 MiniMax。克隆角色声音请自行确认授权。<br><b>包内附各角色参考音频</b>（在程序目录 <code>assets/voice/</code>，听一遍把原文填到下面）：<br>奏 kanade_long.mp3 / 短版 kanade_clip.mp3 · 绘名 ena_long.mp3 · 真冬 mafuyu_long.wav · 瑞希 mizuki_long.mp3 · miku miku_long.mp3 · 一歌 ichika_long.mp3 · 咲希 saki_long.wav · 穗波 honami_long.wav · 志步 shiho_long.wav</div>
+          <div class="row"><label>参考音频</label><input id="clone-file" type="file" accept="audio/*" style="flex:1" /></div>
+          <div class="row"><label>音频原文</label><input id="clone-text" placeholder="参考音频里说的原话" style="flex:1" /></div>
+          <div class="row"><label>音色名称</label><input id="clone-name" value="kanade" style="flex:1" /><button id="clone-upload" type="button">上传</button></div>
+          <div class="hint" id="clone-status" style="margin:2px 0 6px;min-height:16px;font-weight:600"></div>
+          <div class="row"><label>我的音色</label><select id="clone-list" style="flex:1"><option value="">— 点刷新加载 —</option></select><button id="clone-refresh" type="button" class="secondary">刷新</button></div>
+          <div class="hint" style="margin:0" id="clone-hint">上传成功后音色 ID 会自动填入上面的「日语音色」。</div>
+        </fieldset>
+      </div>
+      <div class="row"><label>试听</label><input id="tts-test-text" value="おはよう。今日もよろしくね。" style="flex:1" /><button id="tts-test" type="button">播放</button></div>
+      <div class="row"><label>缓存</label><button id="tts-clear-cache" type="button" class="secondary">清空语音缓存</button></div>
+      <div class="hint" style="margin:0">改音色后建议清一次缓存，避免旧音频复用。</div>
+    </fieldset>
+
+    <fieldset id="reactions-section">
+      <legend>表情包</legend>
+      <div class="hint" style="margin:0 0 6px">把图片放进 frontend/assets/reactions/，然后点导入。左键喜欢 / 右键不喜欢会记住你的偏好。</div>
+      <div class="row"><label id="reaction-count">素材：加载中…</label><button id="import-reactions" style="margin-left:auto">导入表情包</button></div>
+    </fieldset>
+
+    <fieldset id="paint-section">
+      <legend>画画（绘名专属）</legend>
+      <div class="hint" style="margin:0 0 6px">画室入口只在切换到绘名时出现。默认用免费的 Kolors；MOSS-Image 擅长图里带字（海报 / 信息图），¥0.30/张。密钥留空就复用现有看图 / 语音识别那把。</div>
+      <div class="row"><label>文生图模型</label><select id="paint-model-preset"><option value="Kwai-Kolors/Kolors">Kwai-Kolors/Kolors（免费，插画）</option><option value="OpenMOSS-Team/MOSS-Image">MOSS-Image（¥0.3，带字强）</option><option value="Qwen/Qwen-Image">Qwen-Image（¥0.3，通用）</option><option value="custom">自定义…</option></select></div>
+      <div class="row"><label>自定义模型名</label><input id="paint-model" placeholder="留空用上面的预设" /></div>
+      <div class="row"><label>图生图模型</label><input id="paint-edit-model" /></div>
+      <div class="row"><label>专用密钥</label><input id="paint-key" placeholder="留空复用现有硅基流动密钥" /></div>
+      <div class="row"><label>推理步数</label><input id="paint-steps" type="number" min="1" max="100" /></div>
+      <div class="row"><label>超时（秒）</label><input id="paint-timeout" type="number" min="30" max="600" /></div>
+      <div class="row"><button id="paint-save" type="button" class="secondary">保存画画设置</button><span id="paint-status" style="margin-left:8px; color:var(--accent)"></span></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>交互</legend>
+      <div class="row"><label>看屏触发词</label><input id="triggers" placeholder="用逗号分隔" /></div>
+      <div class="row"><label>热键</label><input id="hotkey" /></div>
+      <div class="row"><label>记忆轮数</label><input id="history" type="number" min="0" max="100" /></div>
+    </fieldset>
+
+    <div class="actions">
+      <span id="status"></span>
+      <span id="app-version" style="margin-left:auto;opacity:.65;font-size:12px">NightCord#5</span>
+      <button class="secondary" id="close">取消</button>
+      <button id="save">保存</button>
+    </div>
+  </div>
+  <script src="theme.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

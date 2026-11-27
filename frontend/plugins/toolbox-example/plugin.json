@@ -1,0 +1,11 @@
+{
+  "id": "toolbox-example",
+  "name": "工具箱示例",
+  "version": "1.0.0",
+  "description": "展示聊天指令 /时间 /骰子 /备忘、整点报时开关、插件面板窗口的完整示例。",
+  "author": "NightCord5",
+  "main": "main.js",
+  "renderer": "renderer.js",
+  "apiVersion": 1,
+  "pets": ["*"]
+}

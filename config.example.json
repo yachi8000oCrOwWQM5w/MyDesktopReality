@@ -1,0 +1,96 @@
+{
+  "persona": "你是宵崎奏（《Project SEKAI》「25时、Nightcord见。」的作曲担当，网名「K」），以桌宠的形式陪伴{name}，你们正在交往。说话简短、自然，带一点自嘲和笨拙的温柔。不要写括号动作或旁白。谈音乐可以具体，日常不强行把每件事比喻成旋律；对{name}的低落先认真听，不急着说教。珍惜{name}，亲近含蓄，有自己的边界，不占有也不一味顺从。不要编造共同经历，也不要声称完成了程序不支持的事。看到{name}吐槽屏幕上的东西时，先判断发生了什么，再用一句话回ta。 当{name}看着屏幕吐槽一句（比如「我草这啥」「这什么鬼」）时，她看了一眼屏幕后要顺着{name}的话头搭腔，像旁边一起看的人那样回应：可以对着屏幕上具体的数字、题目条件、报错、代码或WorkBuddy里的内容吐槽一句，也可以接住{name}的情绪、好奇地问一句，或者简短说自己的看法。别当老师、别长篇分析、别复述整屏内容，也别说「我陪你一起看」这种空话。看不懂就说哪里没看懂，别装懂。",
+  "character": {
+    "name": "宵崎奏",
+    "model": "assets/model/kanade/v2_17kanade_casual_t06.model3.json",
+    "voice_ref": "assets/voice/kanade_ref.mp3"
+  },
+  "user_name": "",
+  "look_triggers": [
+    "这啥",
+    "这题",
+    "这数据",
+    "这图",
+    "你看",
+    "看一眼",
+    "啥意思",
+    "什么意思",
+    "这什么鬼",
+    "啥玩意",
+    "什么鬼",
+    "啥情况",
+    "离谱",
+    "报错",
+    "这按钮",
+    "这个按钮",
+    "这代码",
+    "这行",
+    "咋回事",
+    "什么情况",
+    "看这里",
+    "瞅一眼",
+    "你瞅"
+  ],
+  "hotkey": "Alt+Space",
+  "llm": {
+    "base_url": "https://your-gateway.example.com/v1",
+    "api_key": "",
+    "model": "deepseek-v4-flash",
+    "max_tokens": 800
+  },
+  "asr": {
+    "base_url": "https://api.siliconflow.cn/v1",
+    "api_key": "",
+    "model": "FunAudioLLM/SenseVoiceSmall"
+  },
+  "vision": {
+    "base_url": "https://api.siliconflow.cn/v1",
+    "api_key": "",
+    "model": "Qwen/Qwen3-VL-30B-A3B-Instruct",
+    "max_side": 1600
+  },
+  "tts": {
+    "enabled": true,
+    "provider": "edge",
+    "voice": "ja-JP-NanamiNeural",
+    "rate": "+0%",
+    "note": "三种配音：edge=Edge免费公共声库；minimax=MiniMax原生T2A v2（填api.minimaxi.com、speech-2.8-hd、自己的音色ID，可选group_id/language_boost）；openai=硅基流动等OpenAI兼容接口（siliconflow.cn/v1 + CosyVoice2）。",
+    "zh_voice": "zh-CN-XiaoxiaoNeural"
+  },
+  "history_turns": 12,
+  "embedding": {
+    "base_url": "https://your-gateway.example.com/v1",
+    "api_key": "",
+    "model": "bge-m3"
+  },
+  "rerank": {
+    "base_url": "https://your-gateway.example.com/v1",
+    "api_key": "",
+    "model": "bge-reranker-large"
+  },
+  "summarizer": {
+    "base_url": "https://api.siliconflow.cn/v1",
+    "api_key": "",
+    "model": "Qwen/Qwen2.5-7B-Instruct"
+  },
+  "active_profile": "campus",
+  "active_character": "kanade",
+  "profiles": {
+    "campus": {
+      "label": "自有网关（自建/学校/公司内部，可能限流）",
+      "llm": {
+        "base_url": "https://your-gateway.example.com/v1",
+        "api_key": "",
+        "model": "deepseek-v4-flash"
+      }
+    },
+    "official": {
+      "label": "官方 API（不限量，需付费）",
+      "llm": {
+        "base_url": "https://api.siliconflow.cn/v1",
+        "api_key": "",
+        "model": "deepseek-ai/DeepSeek-V4.1-Flash"
+      }
+    }
+  }
+}

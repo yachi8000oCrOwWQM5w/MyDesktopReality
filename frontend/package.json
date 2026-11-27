@@ -1,0 +1,17 @@
+{
+  "name": "desktop-pet-frontend",
+  "version": "1.1.0",
+  "private": true,
+  "description": "从零自研的 Live2D 桌宠前端骨架",
+  "author": "NightCord5",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "node build.js",
+    "build:clean": "node build.js --clean"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "^31.0.0"
+  }
+}

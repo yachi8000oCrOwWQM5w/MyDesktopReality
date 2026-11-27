@@ -1,0 +1,79 @@
+/* 深夜电台 · 桌宠设计令牌
+   深色：暖深蓝底 + 低饱和青绿 + 琥珀点缀
+   浅色：暖纸白底 + 深青绿 + 琥珀点缀
+   auto：跟随系统 prefers-color-scheme
+   所有颜色集中在这里，其它页面只引用变量。 */
+
+:root,
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #151f2b;
+  --bg-deep: #0e1721;
+  --surface: rgba(18, 32, 44, .82);
+  --surface-solid: #182936;
+  --surface-raised: rgba(22, 39, 53, .92);
+  --surface-hover: rgba(34, 58, 74, .9);
+  --text: #e6f0ee;
+  --text-secondary: #a3bbb8;
+  --text-tertiary: #77908e;
+  --accent: #7fd4c4;
+  --accent-deep: #1d3a44;
+  --accent-soft: rgba(127, 212, 196, .14);
+  --accent-strong: #9fe6d8;
+  --amber: #e0a86a;
+  --amber-soft: rgba(224, 168, 106, .16);
+  --line: rgba(127, 212, 196, .28);
+  --line-soft: rgba(230, 240, 238, .10);
+  --bubble-user: #274a52;
+  --bubble-user-text: #dff2ee;
+  --shadow: 0 6px 20px rgba(6, 14, 20, .34);
+  --radius-panel: 14px;
+  --radius-control: 10px;
+  --font: "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-ja: "Yu Gothic UI", "Meiryo UI", "Noto Sans CJK JP", sans-serif;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f5f2;
+  --bg-deep: #e8ede9;
+  --surface: rgba(255, 255, 255, .88);
+  --surface-solid: #ffffff;
+  --surface-raised: rgba(255, 255, 255, .96);
+  --surface-hover: #edf4f1;
+  --text: #223933;
+  --text-secondary: #5c7a73;
+  --text-tertiary: #8aa39c;
+  --accent: #934657;
+  --accent-deep: #f3e7eb;
+  --accent-soft: rgba(147, 70, 87, .10);
+  --accent-strong: #7a3346;
+  --amber: #b57a33;
+  --amber-soft: rgba(181, 122, 51, .12);
+  --line: rgba(147, 70, 87, .30);
+  --line-soft: rgba(34, 57, 51, .12);
+  --bubble-user: #f0dfe4;
+  --bubble-user-text: #6a2c3d;
+  --shadow: 0 6px 20px rgba(40, 70, 60, .14);
+}
+
+@media (prefers-color-scheme: light) {
+  html[data-theme="auto"] {
+    color-scheme: light;
+    --bg: #f3f5f2; --bg-deep: #e8ede9;
+    --surface: rgba(255, 255, 255, .88); --surface-solid: #ffffff;
+    --surface-raised: rgba(255, 255, 255, .96); --surface-hover: #edf4f1;
+    --text: #223933; --text-secondary: #5c7a73; --text-tertiary: #8aa39c;
+    --accent: #934657; --accent-deep: #f3e7eb;
+    --accent-soft: rgba(147, 70, 87, .10); --accent-strong: #7a3346;
+    --amber: #b57a33; --amber-soft: rgba(181, 122, 51, .12);
+    --line: rgba(147, 70, 87, .30); --line-soft: rgba(34, 57, 51, .12);
+    --bubble-user: #f0dfe4; --bubble-user-text: #6a2c3d;
+    --shadow: 0 6px 20px rgba(40, 70, 60, .14);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] {
+    color-scheme: dark;
+  }
+}

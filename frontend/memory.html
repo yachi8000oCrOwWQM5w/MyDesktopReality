@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<!-- F-P2-40: 高权限 preload 页面补 CSP；本页有内联脚本，script-src 保留 'unsafe-inline' -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000" />
+<title>记忆面板</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--line:#e2e7ec;--text:#2b3035;--muted:#7b848d;--blue:#4a7894;--blue-soft:#eaf2f6;--green:#3b7c56;--green-soft:#eaf5ee;--amber:#a1682c;--amber-soft:#fbf1e5}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;min-height:100%;font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:13px}
+button,input{font-family:inherit;font-size:12px}
+button{border:1px solid #cbd4dc;background:#fff;color:#3d4d59;border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--blue);background:var(--blue-soft)}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+button.primary:hover{background:#3f6a83}
+button:disabled{opacity:.55;cursor:default}
+input{border:1px solid #d9e0e6;border-radius:8px;padding:7px 10px;background:#fff;color:var(--text);min-width:0}
+[hidden]{display:none!important}
+.topbar{display:flex;justify-content:space-between;align-items:flex-start;padding:18px 22px 14px;background:#fff;border-bottom:1px solid var(--line)}
+.eyebrow{display:inline-block;font-size:10px;letter-spacing:.12em;color:var(--blue);margin-bottom:5px}
+.topbar h1{font-size:18px;font-weight:600;margin:0}
+.contract{font-size:10px;color:var(--green);background:var(--green-soft);border-radius:5px;padding:2px 6px;margin-left:8px}
+.contract.bad{color:var(--amber);background:var(--amber-soft)}
+.profile-row{border-bottom:1px solid #f0f2f4;padding:8px 0}
+.profile-row:last-child{border-bottom:0}
+.profile-row .k{font-size:11px;color:var(--muted)}
+.profile-row .v{font-size:12px;line-height:1.6;margin-top:2px}
+.source-item{border-left:2px solid #d7e2e9;padding-left:9px;margin:6px 0}
+.source-item .meta{font-size:10px;color:var(--muted)}
+.cost-row{display:flex;justify-content:space-between;font-size:11px;padding:7px 0;border-bottom:1px solid #f0f2f4}
+.cost-row:last-child{border-bottom:0}
+.cost-row .v{color:var(--muted)}
+.topbar p{font-size:12px;color:var(--muted);margin:5px 0 0}
+.top-actions{display:flex;gap:8px}
+.tabs{display:flex;gap:6px;padding:10px 22px 0;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:9px 13px;background:transparent;color:#6b747c;white-space:nowrap}
+.tabs button.on{color:var(--blue);border-bottom-color:var(--blue);font-weight:600}
+main{padding:16px 22px 42px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:13px 15px;min-height:78px;text-align:left;cursor:pointer}
+.stat:hover{border-color:var(--blue);background:var(--blue-soft)}
+.stat .k{font-size:11px;color:var(--muted)}
+.stat .v{font-size:21px;font-weight:600;margin:6px 0 2px}
+.stat .d{font-size:11px;color:#8a939b}
+.workbench{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(250px,.9fr);gap:14px;margin-bottom:14px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.panel-head h2{font-size:14px;font-weight:600;margin:0}
+.panel-head .sub{font-size:11px;color:var(--muted)}
+.entries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.entry{display:flex;gap:11px;align-items:center;text-align:left;border:1px solid #e5eaf0;background:#fafbfc;border-radius:11px;padding:12px 13px;min-height:74px}
+.entry:hover{border-color:var(--blue);background:var(--blue-soft)}
+.entry .num{width:30px;height:30px;border-radius:8px;background:#e7eff4;color:var(--blue);display:flex;align-items:center;justify-content:center;font-size:11px;flex:none}
+.entry .body{min-width:0}
+.entry .title{font-size:13px;font-weight:600}
+.entry .desc{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.45}
+.recent{display:flex;flex-direction:column;gap:8px}
+.recent-item{border:1px solid #e7ebef;border-radius:10px;padding:10px 11px;background:#fafbfc}
+.recent-item .meta{font-size:11px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.recent-item .text{font-size:12px;line-height:1.6;margin-top:5px}
+.kind{display:inline-block;font-size:10px;color:var(--blue);background:var(--blue-soft);border-radius:5px;padding:1px 6px;margin-right:5px}
+.list{display:flex;flex-direction:column;gap:8px}
+.list-item{border:1px solid #e7ebef;border-radius:10px;padding:10px 12px;background:#fafbfc}
+.list-item .meta{font-size:11px;color:var(--muted);margin-bottom:4px}
+.list-item .text{font-size:12px;line-height:1.6}
+.addrow{display:flex;gap:8px;margin-bottom:14px}
+.addrow input:first-child{width:150px}
+.addrow input:nth-child(2){flex:1}
+.budget{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.bucket{border:1px solid #e7ebef;border-radius:10px;padding:11px 12px;background:#fafbfc}
+.bucket .top{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.bucket .metric{font-size:17px;font-weight:600;margin:6px 0}
+.bar{height:6px;background:#edf1f4;border-radius:3px;overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;background:var(--blue)}
+.bar.warn i{background:var(--amber)}
+.searchbox{display:flex;gap:8px;margin-bottom:12px}
+.searchbox input{flex:1}
+.result{border-left:3px solid var(--blue);padding-left:10px}
+.score{font-size:11px;color:var(--green);margin-left:6px}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.tool-status{font-size:11px;color:var(--muted);margin-top:10px;min-height:16px}
+.empty{color:#98a1a9;font-size:11px;padding:16px 0;text-align:center}
+@media(max-width:820px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.workbench{grid-template-columns:1fr}.entries,.budget{grid-template-columns:1fr}}
+</style>
+  <link rel="icon" href="assets/icons/kanade.ico" />
+  <link rel="stylesheet" href="theme.css" />
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <span class="eyebrow">记忆陪伴 · 本地工作台</span>
+    <h1>记忆总览 <span id="contract-badge" class="contract">契约核对中</span></h1>
+    <p>当前记忆库、功能范围与常用入口</p>
+  </div>
+  <div class="top-actions"><button id="refresh-top" class="primary">刷新</button></div>
+</header>
+<div class="tabs">
+  <button class="on" data-view="view-overview">概览</button>
+  <button data-view="view-profile">用户档案</button>
+  <button data-view="view-facts">稳定事实</button>
+  <button data-view="view-assertions">提炼断言</button>
+  <button data-view="view-search">记忆显微镜</button>
+  <button data-view="view-budget">注入预算</button>
+  <button data-view="view-cost">成本观测</button>
+  <button data-view="view-tools">维护工具</button>
+  <button data-view="view-group">群聊记忆</button>
+</div>
+<main>
+<section id="view-overview">
+  <div class="stats" id="stats"></div>
+  <div class="workbench">
+    <section class="panel">
+      <div class="panel-head"><h2>功能入口</h2><span class="sub">资料 / 数据 / 工具分开</span></div>
+      <div class="entries">
+        <button class="entry" data-go="view-profile"><span class="num">01</span><span class="body"><span class="title">用户档案与记忆</span><span class="desc">画像 · 偏好 · 关系 · 称呼</span></span></button>
+        <button class="entry" data-go="view-assertions"><span class="num">02</span><span class="body"><span class="title">提炼断言</span><span class="desc">带出处 · 重要度 · 发生时间</span></span></button>
+        <button class="entry" data-go="view-search"><span class="num">03</span><span class="body"><span class="title">记忆显微镜</span><span class="desc">正式召回 · 分槽 · 分数</span></span></button>
+        <button class="entry" data-go="view-budget"><span class="num">04</span><span class="body"><span class="title">注入预算</span><span class="desc">四桶独立 · 截断留痕</span></span></button>
+        <button class="entry" data-go="view-tools"><span class="num">05</span><span class="body"><span class="title">维护与导出</span><span class="desc">阶段总结 · 维护 · JSONL</span></span></button>
+      </div>
+    </section>
+    <aside class="panel">
+      <div class="panel-head"><h2>最近记忆范围</h2><span class="sub" id="recent-count"></span></div>
+      <div class="recent" id="recent-list"></div>
+    </aside>
+  </div>
+  <section class="panel">
+    <div class="panel-head"><h2>快捷入口</h2><span class="sub">点击才会执行</span></div>
+    <div class="tools">
+      <button data-go="view-search">检索检查</button>
+      <button data-go="view-tools">维护中心</button>
+      <button id="quick-refresh">刷新数据</button>
+    </div>
+  </section>
+</section>
+
+<section id="view-profile" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>她记得的你</h2><span class="sub">画像 · 偏好 · 关系，不写“已开启”</span></div>
+    <div class="list" id="profile-list"></div>
+  </section>
+</section>
+
+<section id="view-cost" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>成本与延迟</h2><span class="sub" id="cost-date"></span></div>
+    <div class="list" id="cost-list"></div>
+    <div class="tool-status" id="cost-note"></div>
+  </section>
+</section>
+
+<section id="view-facts" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>稳定事实</h2><span class="sub">每轮都带着，不写“已开启”</span></div>
+    <div class="addrow">
+      <input id="fact-key" placeholder="叫什么，如：称呼" />
+      <input id="fact-value" placeholder="记什么，如：阿澈" />
+      <button id="fact-add" class="primary">记下来</button>
+    </div>
+    <div class="list" id="facts-list"></div>
+  </section>
+</section>
+
+<section id="view-assertions" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>最近提炼的断言</h2><span class="sub">资料 · 带出处，可追溯</span></div>
+    <div class="list" id="assertions-list"></div>
+  </section>
+</section>
+
+<section id="view-search" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>记忆显微镜</h2><span class="sub">走正式召回：关键词 + 向量 + 重排 + 分槽</span></div>
+    <div class="searchbox">
+      <input id="search-query" placeholder="例如：她记得我什么 / 明天那事 / 压力" />
+      <button id="search-btn" class="primary">检索记忆</button>
+    </div>
+    <div class="list" id="search-results"><div class="empty">输入一个问题，看看她会召回哪些记忆。</div></div>
+  </section>
+</section>
+
+<section id="view-budget" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>四桶预算</h2><span class="sub">桶间不互借，截断会留痕</span></div>
+    <div class="budget" id="budget-list"></div>
+  </section>
+</section>
+
+<section id="view-tools" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>维护与导出</h2><span class="sub">数据 / 工具，不是开关</span></div>
+    <div class="tools">
+      <button id="btn-summarize">阶段总结</button>
+      <button id="btn-maintenance">运行维护</button>
+      <button id="btn-export" class="primary">导出 JSONL</button>
+      <button id="btn-settings">打开设置</button>
+      <button id="refresh-tools">刷新数据</button>
+    </div>
+    <div class="tool-status" id="tool-status">导出不含密钥；维护会清理过期数据并检查数据库。</div>
+  </section>
+</section>
+
+<section id="view-group" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>群聊共享记忆</h2><span class="sub">按群隔离 · 所有成员共享的上下文</span></div>
+    <div class="tools" style="margin-bottom:10px">
+      <select id="gm-group" style="min-width:160px"><option value="">选择群…</option></select>
+      <button id="gm-refresh">刷新</button>
+      <button id="gm-clear" class="danger">清空该群记忆</button>
+      <span class="sub" id="gm-count"></span>
+    </div>
+    <div id="gm-list" class="tool-status" style="max-height:420px;overflow:auto;line-height:1.8"></div>
+  </section>
+</section>
+</main>
+<script>
+const API='http://127.0.0.1:8000';
+const $=id=>document.getElementById(id);
+const KIND={user:'关于你',her:'关于她',relation:'关系',schedule:'日程',open_loop:'没做完的事',creative:'共同经历',preference:'偏好'};
+const BUCKET={facts:'稳定事实',active:'此刻情况',recall:'记忆召回',continuity:'跨天惦记'};
+const esc=value=>String(value===undefined||value===null?'':value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+// F-P1-11: api 失败时返回 fallback（原来恒返回 null，fallback 是死参数）
+async function api(path,fallback){try{const r=await fetch(API+path);if(!r.ok)return fallback;return await r.json()}catch(e){return fallback}}
+function sources(text){try{return JSON.parse(text||'[]').length}catch(e){return null}}
+function sourceIds(text){try{const v=JSON.parse(text||'[]');return Array.isArray(v)?v:[]}catch(e){return []}}
+function stat(k,v,d,go){return '<button class="stat" data-go="'+esc(go||'view-overview')+'"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+'</div><div class="d">'+esc(d)+'</div></button>'}
+const VIEWS=['view-overview','view-profile','view-facts','view-assertions','view-search','view-budget','view-cost','view-tools','view-group'];
+function showView(id){
+  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.view===id));
+  VIEWS.forEach(v=>$(v).hidden=v!==id);
+}
+document.querySelectorAll('[data-go]').forEach(btn=>btn.onclick=()=>showView(btn.dataset.go));
+document.querySelectorAll('.tabs button').forEach(btn=>btn.onclick=()=>showView(btn.dataset.view));
+async function openSources(ids,key){
+  const box=document.getElementById('src-'+key);
+  if(!box)return;
+  box.innerHTML='<div class="empty">正在展开原文…</div>';
+  const d=await api('/api/memory/sources?ids='+encodeURIComponent(ids.join(',')),null);
+  if(!d){box.innerHTML='<div class="empty">来源读取失败，请稍后重试</div>';return} // F-P1-11
+  const list=d.sources||[];
+  box.innerHTML=list.length?list.map(s=>
+    '<div class="source-item"><div class="meta">#'+s.id+' · '+esc(s.at||'')+' · '+esc(s.speaker||'')+' · '+esc(s.source||'')+'</div>'+
+    '<div class="text" style="font-size:11px;line-height:1.6">'+esc(s.text)+'</div></div>').join('')+
+    ((d.missing||[]).length?'<div class="meta" style="font-size:10px;color:#a1682c">缺失来源：'+d.missing.join('、')+'（不补造）</div>':''):
+    '<div class="empty">没有找到对应原文，不补造内容</div>';
+}
+async function loadContract(){
+  const d=await api('/api/contract',null);
+  const badge=$('contract-badge');
+  const local='pet.panel.v1';
+  if(!d){badge.textContent='契约读取失败';badge.className='contract bad';return} // F-P1-11
+  if(d.ok&&d.panel===local){badge.textContent='契约 '+local+' · 一致';badge.className='contract'}
+  else{badge.textContent='契约不一致 · '+(d.panel||'未知');badge.className='contract bad'} // F-P2-31: textContent 无需 esc
+}
+async function loadCost(){
+  const d=await api('/api/cost',null);
+  if(!d){$('cost-date').textContent='费用读取失败';$('cost-note').textContent='';$('cost-list').innerHTML='';return} // F-P1-11
+  $('cost-date').textContent=(d.date||'今天')+' · 共 '+(d.total_calls||0)+' 次调用';
+  $('cost-note').textContent=d.note||'';
+  const kinds=d.kinds||{};
+  const labels={llm:'对话',vision:'看屏',asr:'听写',tts:'声音',embedding:'嵌入',rerank:'重排'};
+  const keys=Object.keys(kinds);
+  $('cost-list').innerHTML=keys.length?keys.map(k=>{
+    const r=kinds[k];
+    const tok=r.prompt_tokens===null?'未知':(r.prompt_tokens+r.completion_tokens)+' token';
+    return '<div class="cost-row"><span>'+esc(labels[k]||k)+'</span><span class="v">'+r.calls+' 次 · 成功 '+r.ok+' · '+r.elapsed+'s · '+tok+' · 费用 '+(r.price?'有单价':'未知')+'</span></div>'
+  }).join(''):'<div class="empty">今天还没有调用记录</div>';
+}
+async function load(){
+  const [dRaw,obsRaw]=await Promise.all([api('/api/memory',{}),api('/api/observability',{})]);
+  const d=dRaw||{},obs=obsRaw||{};
+  if(!dRaw||!obsRaw)$('tool-status').textContent='部分数据读取失败，显示为未知。';
+  const facts=d.core_facts||[];
+  const assertions=d.assertions||[];
+  $('stats').innerHTML=
+    stat('记忆',d.timeline_count||0,'时间线原文，证据层','view-assertions')+
+    stat('断言',d.assertion_count||0,'阶段提炼，带来源','view-assertions')+
+    stat('稳定事实',facts.length,'手动记下，常驻','view-facts')+
+    stat('待总结',d.unsummarized||0,'还没进入阶段总结','view-tools');
+  $('stats').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>showView(b.dataset.go));
+  loadContract().catch(()=>{});loadCost().catch(()=>{}); // F-P1-11: 防止未捕获的 Promise 拒绝
+  $('recent-count').textContent=assertions.length+' 条';
+  $('recent-list').innerHTML=assertions.length?assertions.slice(0,6).map(a=>
+    '<div class="recent-item"><div class="meta"><span><span class="kind">'+esc(KIND[a.kind]||a.kind)+'</span>'+esc((a.id||'').slice(0,14))+'</span>'+
+    '<span>重要 '+Math.round((a.importance||0)*100)+'%</span></div><div class="text">'+esc(a.text)+'</div></div>').join(''):'<div class="empty">还没有记忆，聊几句再回来</div>';
+  const profileFacts=facts.filter(f=>/称呼|名字|用户|专业|学校|偏好|讨厌|喜欢|工作|方向/.test(f.key+' '+f.value));
+  const profileClaims=assertions.filter(a=>['user','preference','relation'].includes(a.kind));
+  $('profile-list').innerHTML=(profileFacts.length||profileClaims.length)?
+    profileFacts.map(f=>'<div class="profile-row"><div class="k">稳定事实</div><div class="v">'+esc(f.key)+'：'+esc(f.value)+'</div></div>').join('')+
+    profileClaims.map(a=>'<div class="profile-row"><div class="k"><span class="kind">'+esc(KIND[a.kind]||a.kind)+'</span>重要 '+Math.round((a.importance||0)*100)+'%</div><div class="v">'+esc(a.text)+'</div></div>').join(''):
+    '<div class="empty">还没有画像，聊几句再回来</div>';
+
+  $('facts-list').innerHTML=facts.length?facts.map(f=>
+    '<div class="list-item"><div class="meta">稳定事实</div><div class="text"><b>'+esc(f.key)+'</b>：'+esc(f.value)+'</div></div>').join(''):'<div class="empty">还没有手动记的事</div>';
+  $('assertions-list').innerHTML=assertions.length?assertions.map((a,i)=>{
+    const ids=sourceIds(a.source_ids);
+    const key=String(a.id||i).replace(/[^a-zA-Z0-9_]/g,'_');
+    return '<div class="list-item"><div class="meta"><span class="kind">'+esc(KIND[a.kind]||a.kind)+'</span>重要 '+Math.round((a.importance||0)*100)+'% · 出处 '+ids.length+' 条'+
+    (a.occurred_at?' · 发生于 '+esc(String(a.occurred_at).slice(0,10)):'')+'</div><div class="text">'+esc(a.text)+'</div>'+
+    (ids.length?'<button style="margin-top:8px;padding:4px 8px;font-size:11px" data-src="'+key+'">展开原文</button><div id="src-'+key+'"></div>':'')+'</div>'
+  }).join(''):'<div class="empty">还没有提炼的断言</div>';
+  $('assertions-list').querySelectorAll('[data-src]').forEach(btn=>{
+    const a=assertions.find((x,i)=>String(x.id||i).replace(/[^a-zA-Z0-9_]/g,'_')===btn.dataset.src);
+    if(a)btn.onclick=()=>openSources(sourceIds(a.source_ids),btn.dataset.src);
+  });
+  const budget=obs.budget||{};
+  $('budget-list').innerHTML=Object.keys(BUCKET).map(k=>{
+    const b=budget[k]||{used:0,cap:0,dropped:[]};
+    const used=Number(b.used)||0,cap=Number(b.cap)||0;
+    const pct=cap?Math.max(0,Math.min(100,Math.round(used/cap*100))):0;
+    return '<div class="bucket"><div class="top"><span>'+esc(BUCKET[k])+'</span><span>'+esc((b.dropped||[]).length)+' 次截断</span></div>'+
+      '<div class="metric">'+used+' <span style="font-size:11px;color:#8a939b">/ '+cap+' 字</span></div>'+
+      '<div class="bar'+(pct>85?' warn':'')+'"><i style="width:'+pct+'%"></i></div></div>';
+  }).join('');
+}
+$('refresh-top').onclick=load;$('quick-refresh').onclick=load;$('refresh-tools').onclick=load;
+$('fact-add').onclick=async()=>{
+  const key=$('fact-key').value.trim(),value=$('fact-value').value.trim();
+  if(!key||!value)return;
+  const r=await fetch(API+'/api/memory/remember',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,value})});
+  if(r.ok){$('fact-key').value='';$('fact-value').value='';load()}
+};
+$('search-btn').onclick=async()=>{
+  const q=$('search-query').value.trim();
+  if(!q)return;
+  $('search-results').innerHTML='<div class="empty">正在检索…</div>';
+  const r=await fetch(API+'/api/memory/search?q='+encodeURIComponent(q)+'&k=10');
+  const d=await r.json();
+  if(!r.ok){$('search-results').innerHTML='<div class="empty">检索失败：'+esc(d.error||r.status)+'</div>';return}
+  $('search-results').innerHTML=d.results.length?d.results.map(item=>
+    '<div class="list-item result"><div class="meta"><span class="kind">'+esc(KIND[item.kind]||item.kind)+'</span>'+
+    '槽位 '+esc(item.slot||'记忆')+' · 分数 '+String(item.score===undefined?'未知':item.score)+'（排序用未舍入值）'+
+    '<span class="score"> · 出处 '+(sources(item.source_ids)===null?'来源读取失败':sources(item.source_ids)+' 条')+'</span></div><div class="text">'+esc(item.text)+'</div></div>').join(''):
+    '<div class="empty">没有召回相关记忆。换个更具体的问题试试。</div>';
+};
+async function tool(path,label){
+  $('tool-status').textContent=label+'…';
+  try{
+    const r=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const d=await r.json();
+    $('tool-status').textContent=r.ok?(label+'完成'+(d.path?'：'+d.path:'')):(label+'失败：'+(d.error||r.status));
+  }catch(e){$('tool-status').textContent=label+'失败：'+e.message}
+  load();
+}
+$('btn-summarize').onclick=()=>tool('/api/memory/summarize','阶段总结');
+$('btn-maintenance').onclick=()=>tool('/api/maintenance','运行维护');
+$('btn-export').onclick=()=>tool('/api/export','导出');
+$('btn-settings').onclick=()=>{location.href='settings.html'};
+
+// ——— 群聊共享记忆 ———
+async function loadGroupMemory(){
+  const sel=$('gm-group');
+  try{
+    const g=await api('/api/group-memory/groups',{groups:[]});
+    const groups=g.groups||[];
+    const keep=sel.value;
+    sel.innerHTML='<option value="">选择群…</option>'+groups.map(x=>
+      '<option value="'+esc(x.gid)+'">'+esc(x.gid)+'（'+x.count+' 条）</option>').join('');
+    if(keep&&groups.some(x=>x.gid===keep))sel.value=keep;
+    else if(groups.length)sel.value=groups[0].gid;
+  }catch(e){}
+  await loadGroupItems();
+}
+async function loadGroupItems(){
+  const gid=$('gm-group').value;
+  const box=$('gm-list');
+  if(!gid){box.textContent='没有群聊记忆记录。';$('gm-count').textContent='';return}
+  try{
+    const d=await api('/api/group-memory?gid='+encodeURIComponent(gid)+'&limit=80',null);
+    if(!d){box.textContent='读取失败';return}
+    $('gm-count').textContent='共 '+(d.count||0)+' 条';
+    const items=d.items||[];
+    box.innerHTML=items.length?items.map(x=>{
+      const who=esc(x.speaker==='user'?'你':(x.speaker||''));
+      const t=esc(String(x.at||'').slice(5,16));
+      return '<div style="padding:5px 0;border-bottom:1px solid var(--line)"><span class="sub">'+t+' · '+who+'</span><br>'+esc(x.text)+'</div>';
+    }).join(''):'<div class="empty">这个群还没有群聊记忆</div>';
+  }catch(e){box.textContent='读取失败：'+e.message}
+}
+$('gm-group').onchange=loadGroupItems;
+$('gm-refresh').onclick=loadGroupMemory;
+$('gm-clear').onclick=async()=>{
+  const gid=$('gm-group').value;
+  if(!gid||!window.confirm('确定清空这个群的共享记忆？此操作不可恢复。'))return;
+  try{
+    const r=await fetch(API+'/api/group-memory/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gid,confirm:true})});
+    const d=await r.json();
+    if(d.ok){$('gm-list').textContent='已清空 '+(d.removed||0)+' 条';loadGroupMemory()}
+    else $('gm-list').textContent='清空失败';
+  }catch(e){$('gm-list').textContent='清空失败：'+e.message}
+};
+load();
+loadGroupMemory();
+</script>
+  <script src="theme.js"></script>
+</body>
+</html>

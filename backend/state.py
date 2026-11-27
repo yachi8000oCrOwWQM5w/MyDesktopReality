@@ -1,0 +1,200 @@
+# 心情余韵与生活状态：4 字段 + 情绪半衰期，只影响语气，不报数字。
+# 设计见 COMPANION_ARCHITECTURE.md。
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from paths import DATA_DIR
+from role_data import RolePath, ensure_migrated
+ensure_migrated()
+from typing import Any
+
+STATE_PATH = RolePath('state.json')
+
+DEFAULT_STATE = {
+    'energy': 75.0,
+    'mood': 0.0,          # -100..100
+    'fatigue': 20.0,
+    'sleep_state': 'awake',
+    'last_interaction': 0,
+    'last_sleep': 0,
+    'affection': 55.0,    # 好感 0-100，原包 5 段
+    'affection_log': [],  # [{at, delta, reason}]
+    'lingering': None,    # {mood, intensity 0..1, at} 心情余韵，半衰期 20min
+    'valence': 0.0,       # 情绪正负，半衰期 3h
+    'arousal': 0.0,       # 激动程度，半衰期 2h
+    'open_loop': 0.0,     # 欠着没还的话，半衰期 12h
+}
+
+# 原包 BANDS：疏远/别扭/平常/亲近/依赖
+BANDS = [
+    {'min': 0, 'name': '疏远', 'desc': '话更少、更冷淡，不主动靠近，偶尔别扭地刺一句；但还在乎'},
+    {'min': 20, 'name': '别扭', 'desc': '心里有点疙瘩，回应平淡，喜欢和想念都说不出口'},
+    {'min': 40, 'name': '平常', 'desc': '像平时一样安静坦率，会认真听，偶尔说一句关心的话'},
+    {'min': 60, 'name': '亲近', 'desc': '信任对方，很放松，会主动问ta的事，坦率说想念和喜欢'},
+    {'min': 80, 'name': '依赖', 'desc': '很依赖对方，想多待一会儿，偶尔流露极淡的微笑；克制不黏人'},
+]
+BAND_FACTOR = [0.3, 0.6, 1.0, 1.3, 1.6]
+
+# 原包 LINGER：哪些心情留下余韵，怎么描述
+LINGER = {
+    'angry': '还有点生气', 'sulky': '还在闹别扭', 'hurt': '心里还有点难受',
+    'sad': '还有些低落', 'troubled': '还有点烦', 'warm': '心里还暖暖的',
+    'soft': '心情还很平静柔和', 'shy': '还有点不好意思', 'flustered': '还有点慌',
+    'mask': '还有一点为难',
+}
+
+MOOD_DELTA = {
+    'calm': 0.0, 'soft': 1.0, 'warm': 3.0, 'shy': 1.0, 'think': 0.0,
+    'sad': -3.0, 'angry': -5.0, 'surprised': 0.5, 'sleepy': -0.5, 'happy': 4.0,
+}
+LINGER_MAX_DELTA = max(abs(v) for v in MOOD_DELTA.values()) or 1.0
+
+
+def clamp_unit(value: Any) -> float:
+    """把余韵强度统一压回 0..1，兼容旧状态里的 5.0 之类脏数据。"""
+    try:
+        return max(0.0, min(1.0, float(value)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _num(value: Any, default: float = 0.0) -> float:
+    """B-P2-4: state.json 里写坏成 null 的数值在 decay 前做数值化兜底，
+    避免 None * float 抛 TypeError 把已经付费生成的回复丢掉。"""
+    try:
+        result = float(value)
+        return result if result == result else default
+    except (TypeError, ValueError):
+        return default
+
+
+def load() -> dict[str, Any]:
+    try:
+        data = json.loads(STATE_PATH.read_text(encoding='utf-8'))
+        return {**DEFAULT_STATE, **data}
+    except Exception:
+        return dict(DEFAULT_STATE)
+
+
+def save(state: dict[str, Any]) -> None:
+    try:
+        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+    except Exception:
+        pass
+
+
+def decay(state: dict[str, Any]) -> dict[str, Any]:
+    """按半衰期自然消退情绪，更新睡眠阶段。"""
+    now = time.time()
+    last = state.get('last_interaction', 0)
+    if not last:
+        last = now  # 新状态：没有历史互动，不要误判为离开很久
+        state['last_interaction'] = now
+    hours = max(0, (now - last) / 3600)
+    state['valence'] = _num(state.get('valence')) * 0.5 ** (hours / 3)
+    state['arousal'] = _num(state.get('arousal')) * 0.5 ** (hours / 2)
+    state['open_loop'] = _num(state.get('open_loop')) * 0.5 ** (hours / 12)
+    lingering = state.get('lingering')
+    if lingering:
+        elapsed_minutes = max(0.0, (now - lingering.get('at', now)) / 60)
+        base = clamp_unit(lingering.get('intensity', 0))
+        intensity = clamp_unit(base * 0.5 ** (elapsed_minutes / 20))
+        if intensity < 0.5:
+            state['lingering'] = None
+        else:
+            lingering['intensity'] = intensity
+
+    # 睡眠恢复：只在进入睡眠状态时算一次，不因反复读取而累积
+    if hours > 6 and state.get('sleep_state') != 'asleep':
+        state['sleep_state'] = 'asleep'
+        state['energy'] = 100.0
+        state['fatigue'] = 0.0
+        state['last_sleep'] = now
+    elif state.get('sleep_state') == 'asleep' and hours < 0.1:
+        state['sleep_state'] = 'awake'
+    return state
+
+
+def band_of(value: float) -> dict[str, Any]:
+    for band in reversed(BANDS):
+        if value >= band['min']:
+            return band
+    return BANDS[0]
+
+
+def band_factor(value: float) -> float:
+    index = BANDS.index(band_of(value))
+    return BAND_FACTOR[index]
+
+
+def apply_affection(state: dict[str, Any], delta: int, reason: str) -> dict[str, Any]:
+    """原包规则：单次最多 ±3，每天最多 ±10。"""
+    delta = max(-3, min(3, int(delta)))
+    if not delta:
+        return state
+    cutoff = time.time() - 24 * 3600
+    today = sum(item.get('delta', 0) for item in state.get('affection_log', []) if item.get('at', 0) > cutoff)
+    if delta > 0:
+        delta = min(delta, max(0, 10 - max(0, today)))
+    else:
+        delta = -min(-delta, max(0, 10 + min(0, today)))
+    if not delta:
+        return state
+    # B-P2-4: affection 脏数据同样做数值化兜底
+    before = _num(state.get('affection'), 55.0)
+    state['affection'] = max(0.0, min(100.0, before + delta))
+    real = state['affection'] - before
+    if real:
+        state.setdefault('affection_log', []).append({
+            'at': time.time(), 'delta': real, 'reason': str(reason)[:60]
+        })
+        state['affection_log'] = state['affection_log'][-200:]
+    return state
+
+
+def on_interaction(state: dict[str, Any], mood: str) -> dict[str, Any]:
+    """每轮对话更新状态。"""
+    decay(state)
+    delta = MOOD_DELTA.get(mood, 0.0)
+    # B-P2-4: 同上，脏数据不能让整轮 on_interaction 抛错
+    state['mood'] = max(-100.0, min(100.0, _num(state.get('mood')) + delta))
+    state['valence'] = max(-100.0, min(100.0, _num(state.get('valence')) + delta * 2))
+    state['arousal'] = max(0.0, min(100.0, _num(state.get('arousal')) + abs(delta) * 1.5))
+    # 原包心情余韵：强心情留下，20分钟半衰期
+    if mood in LINGER and abs(delta) >= 3:
+        state['lingering'] = {
+            'mood': mood,
+            'intensity': clamp_unit(abs(delta) / LINGER_MAX_DELTA),
+            'at': time.time()
+        }
+    state['energy'] = max(0.0, _num(state.get('energy'), 75.0) - 0.5)
+    state['fatigue'] = min(100.0, _num(state.get('fatigue'), 20.0) + 0.4)
+    state['sleep_state'] = 'awake'
+    state['last_interaction'] = time.time()
+    save(state)
+    return state
+
+
+def hint(state: dict[str, Any]) -> str:
+    """生成注入提示词的语气提示，绝不报数字。用副本，避免读操作改状态。"""
+    import copy
+
+    state = copy.deepcopy(state)
+    decay(state)
+    parts = []
+    band = band_of(state['affection'])
+    parts.append('你们现在的关系：' + band['desc'])
+    lingering = state.get('lingering')
+    if lingering and clamp_unit(lingering.get('intensity', 0)) > 0:
+        label = LINGER.get(lingering['mood'], lingering['mood'])
+        parts.append('她' + label)
+    if state['fatigue'] > 70:
+        parts.append('她有点累，说话会短一点')
+    if state['sleep_state'] == 'asleep':
+        parts.append('她刚从休息里被叫醒，还有点迷糊')
+    if state['open_loop'] > 30:
+        parts.append('她心里还惦记着之前没说完的话')
+    return '【她的状态和你们的关系（这是她自己的感受，不要告诉对方，也不要报数字）：' + '；'.join(parts) + '。】'

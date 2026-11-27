@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<!-- F-P2-40: 高权限 preload 页面补 CSP；本页有内联脚本，script-src 保留 'unsafe-inline' -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000" />
+<title>陪伴面板</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--line:#e2e7ec;--text:#2b3035;--muted:#7b848d;--blue:#4a7894;--blue-soft:#eaf2f6;--green:#3b7c56;--green-soft:#eaf5ee;--amber:#a1682c;--amber-soft:#fbf1e5;--red:#a34a4a}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;min-height:100%;font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:13px}
+button{font-family:inherit;font-size:12px;border:1px solid #cbd4dc;background:#fff;color:#3d4d59;border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--blue);background:var(--blue-soft)}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+button.primary:hover{background:#3f6a83}
+button:disabled{opacity:.55;cursor:default}
+[hidden]{display:none!important}
+.topbar{display:flex;justify-content:space-between;align-items:flex-start;padding:18px 22px 14px;background:#fff;border-bottom:1px solid var(--line)}
+.eyebrow{display:inline-block;font-size:10px;letter-spacing:.12em;color:var(--blue);margin-bottom:5px}
+.topbar h1{font-size:18px;font-weight:600;margin:0}
+.topbar p{font-size:12px;color:var(--muted);margin:5px 0 0}
+.tabs{display:flex;gap:6px;padding:10px 22px 0;background:#fff;border-bottom:1px solid var(--line)}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:9px 14px;background:transparent;color:#6b747c}
+.tabs button.on{color:var(--blue);border-bottom-color:var(--blue);font-weight:600}
+main{padding:16px 22px 42px}
+.strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.strip-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-height:76px}
+.strip-card .label{font-size:11px;color:var(--muted)}
+.strip-card .value{font-size:19px;font-weight:600;margin:6px 0 2px}
+.strip-card .desc{font-size:11px;color:#8a939b;line-height:1.5}
+.cols{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(240px,.9fr);gap:14px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.panel-head h2{font-size:14px;font-weight:600;margin:0}
+.panel-head .sub{font-size:11px;color:var(--muted)}
+.mini-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.mini{background:#fafbfc;border:1px solid #e8ecf0;border-radius:10px;padding:10px 11px;min-height:72px}
+.mini .k{font-size:11px;color:var(--muted)}
+.mini .v{font-size:16px;font-weight:600;margin:5px 0}
+.mini .d{font-size:11px;color:#89939c}
+.mini.warn{background:var(--amber-soft);border-color:#eddfcd}
+.mini.ok{background:var(--green-soft);border-color:#d8e8dd}
+.now{background:#f8fbfd;border:1px solid #dceaf1;border-radius:12px;padding:13px 14px}
+.now .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.now .when{font-size:11px;color:var(--blue);background:var(--blue-soft);border-radius:6px;padding:2px 7px}
+.now h3{font-size:14px;font-weight:600;margin:9px 0 4px}
+.now .meta{font-size:11px;color:var(--blue)}
+.now .quote{font-size:12px;color:#64727c;line-height:1.6}
+.tl-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.tl-head .count{font-size:11px;color:var(--muted);margin-right:8px}
+.tl-scroll{max-height:560px;overflow-y:auto;padding-right:6px}
+.tl-list{list-style:none;margin:0;padding:0 0 0 74px;position:relative}
+.tl-list:before{content:"";position:absolute;left:61px;top:10px;bottom:10px;width:1px;background:#d8e2e9}
+.tl-item{position:relative;margin-bottom:10px}
+.tl-item:before{content:"";position:absolute;left:-17px;top:16px;width:8px;height:8px;border-radius:50%;background:#c6d1da;border:2px solid #fff;box-shadow:0 0 0 1px #d4dde4}
+.tl-item.now:before{background:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.tl-time{position:absolute;left:-74px;top:12px;width:62px;text-align:right;line-height:1.35}
+.tl-time b{display:block;font-size:12px;color:var(--blue);font-variant-numeric:tabular-nums}
+.tl-time small{display:block;font-size:10px;color:#a0aab2}
+.tl-card{background:#fff;border:1px solid #e2e8ed;border-radius:12px;padding:12px 14px}
+.tl-item.now .tl-card{border-color:#cfe0ea;background:#f9fcfd}
+.tl-detail{font-size:12px;line-height:1.75;color:#3c454c;margin:0}
+.tl-detail.is-clamped{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.tl-more{border:0;background:transparent;color:var(--blue);padding:4px 0 0;font-size:11px;cursor:pointer}
+.tl-more:hover{text-decoration:underline}
+.tl-change{color:var(--amber);background:var(--amber-soft);border-color:#eddfcd}
+.tl-foot{display:flex;gap:8px;align-items:center;margin-top:9px;flex-wrap:wrap}
+.tl-foot .badge{margin-left:0}
+.tl-quote{font-size:11px;color:#7b8892;margin-top:7px;font-style:italic}
+.rail{position:relative;height:12px;margin:2px 0 10px;opacity:.75}
+.agenda-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+.agenda-col{min-width:0}
+.agenda-col-head{font-size:11px;color:var(--muted);margin:0 0 6px;padding-bottom:5px;border-bottom:1px solid #eef1f4}
+@media(max-width:1100px){.agenda-cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.agenda-cols{grid-template-columns:1fr}}
+.rail .track{position:absolute;left:0;right:0;top:8px;height:4px;background:#e8edf1;border-radius:2px}
+.rail .fill{position:absolute;left:0;top:8px;height:4px;background:var(--blue);border-radius:2px}
+.rail .node{position:absolute;top:6px;width:8px;height:8px;border-radius:50%;background:#c6d1da;transform:translateX(-50%)}
+.rail .node.done{background:var(--green)}
+.rail .node.current{background:var(--blue);width:11px;height:11px;top:5px}
+.rail .mark{position:absolute;top:3px;width:2px;height:14px;background:#2b3035;transform:translateX(-50%)}
+.agenda-status{border:1px solid #d8e8f0;background:#f6fbfd;border-radius:11px;padding:11px 13px;margin-bottom:12px}
+.agenda-status .k{font-size:11px;color:var(--blue)}
+.agenda-status strong{display:block;font-size:14px;margin:4px 0}
+.agenda-status .d{font-size:11px;color:#6f7d86;line-height:1.6}
+.agenda-heading{font-size:11px;color:var(--muted);margin:10px 0 6px}
+.agenda-rows{list-style:none;margin:0;padding:0}
+.agenda-row{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;padding:8px 0;border-bottom:1px solid #f0f2f4}
+.agenda-row:last-child{border-bottom:0}
+.agenda-row .time{font-size:11px;color:var(--blue);font-variant-numeric:tabular-nums}
+.agenda-row .body{min-width:0}
+.agenda-row .line{font-size:12px;font-weight:600}
+.agenda-row .meta{font-size:10px;color:var(--muted);margin-top:2px}
+.agenda-row .detail{font-size:11px;color:#64727c;line-height:1.6;margin-top:4px}
+.agenda-row .quote{font-size:11px;color:#7a8892;margin-top:3px}
+.agenda-past{border-top:1px solid #eef1f4;margin-top:8px;padding-top:8px}
+.agenda-past summary{font-size:11px;color:var(--muted);cursor:pointer;padding:4px 0}
+.timeline
+{list-style:none;margin:0;padding:0 0 0 20px;position:relative}
+.timeline:before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:1px;background:#dfe5ea}
+.timeline li{position:relative;padding:0 0 14px 10px}
+.timeline li:before{content:"";position:absolute;left:-19px;top:5px;width:9px;height:9px;border-radius:50%;background:#c9d4dd;border:2px solid #fff;box-shadow:0 0 0 1px #d4dde4}
+.timeline li.doing:before{background:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.timeline li.done:before{background:var(--green);box-shadow:0 0 0 1px var(--green)}
+.timeline .t{font-size:11px;color:var(--muted);margin-right:8px}
+.timeline .title{font-weight:600}
+.timeline .quote{font-size:11px;color:#73818b;margin-top:4px;line-height:1.55}
+.badge{font-size:10px;border-radius:5px;padding:2px 6px;margin-left:6px;background:#f0f3f5;color:#75808a}
+.badge.doing{background:var(--blue-soft);color:var(--blue)}
+.badge.done{background:var(--green-soft);color:var(--green)}
+.badge.todo{background:#f3f5f7;color:#7d8790}
+.dyn{display:flex;flex-direction:column;gap:9px}
+.dyn-row{border-bottom:1px solid #f0f2f4;padding-bottom:9px}
+.dyn-row:last-child{border-bottom:0;padding-bottom:0}
+.dyn-row .k{font-size:11px;color:var(--muted);margin-bottom:3px}
+.dyn-row .v{font-size:12px;line-height:1.6}
+.ability-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.ability{background:#fafbfc;border:1px solid #e7ebef;border-radius:10px;padding:11px 12px}
+.ability .k{font-size:11px;color:var(--muted)}
+.ability .v{font-size:15px;font-weight:600;margin-top:5px}
+.ability .v.ok{color:var(--green)}
+.ability .v.off{color:var(--amber)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.tool-status{font-size:11px;color:var(--muted);margin-top:9px;min-height:16px}
+.empty{color:#98a1a9;font-size:11px;padding:14px 0;text-align:center}
+.list{display:flex;flex-direction:column;gap:8px}
+.list-item{border:1px solid #e7ebef;border-radius:10px;padding:10px 12px;background:#fafbfc}
+.list-item .meta{font-size:11px;color:var(--muted);margin-bottom:4px}
+.list-item .text{font-size:12px;line-height:1.6}
+.life-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.life{background:#fafbfc;border:1px solid #e7ebef;border-radius:10px;padding:10px 11px;min-height:66px}
+.life .k{font-size:10px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:4px}
+.life .v{font-size:12px;font-weight:600;margin-top:6px;line-height:1.5}
+.life.special{background:var(--amber-soft);border-color:#eddfcd}
+.life.special .v{color:#8a5a2b}
+.life .dot{width:6px;height:6px;border-radius:50%;background:#c9d4dd;display:inline-block}
+.life.special .dot{background:var(--amber)}
+.life-note{font-size:11px;color:var(--muted);margin-top:9px;line-height:1.6}
+.pills{display:flex;gap:7px;flex-wrap:wrap}
+.pill{font-size:11px;border:1px solid #dce5ea;background:#f8fbfc;border-radius:14px;padding:5px 10px;color:#50626e}
+.pill.special{border-color:#eddfcd;background:var(--amber-soft);color:#8a5a2b}
+.dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin:0}
+.dl div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #f0f2f4;padding:5px 0;font-size:11px}
+.dl dt{color:var(--muted)}.dl dd{margin:0;font-weight:600;text-align:right}
+.cal-toolbar{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.cal-toolbar strong{font-size:12px;min-width:92px;text-align:center}
+.cal-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}
+.cal-form label{font-size:11px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.cal-form input,.cal-form select{padding:6px 8px;border:1px solid #dce1e6;border-radius:7px;font-size:12px;background:#fff;color:var(--text)}
+@media (max-width:820px){.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:1fr}.mini-grid,.ability-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+  <link rel="icon" href="assets/icons/team.png" />
+  <link rel="stylesheet" href="theme.css" />
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <span class="eyebrow">宵崎奏 · 本地陪伴</span>
+    <h1>陪伴总览</h1>
+    <p id="headline">她今天怎么样，心里装着什么</p>
+  </div>
+  <button id="btn-refresh-top" class="primary">刷新</button>
+</header>
+<div class="tabs">
+  <button class="on" data-view="view-overview">总览</button>
+  <button data-view="view-schedule">日程</button>
+  <button data-view="view-notes">文字</button>
+  <button data-view="view-ability">能力</button>
+  <button data-view="view-observation">观察</button>
+</div>
+<main>
+<section id="view-overview">
+  <div class="strip" id="strip"></div>
+  <div class="cols">
+    <div>
+      <section class="panel">
+        <div class="panel-head"><h2>此刻的状态</h2><span class="sub">她自己的感受 · 只影响语气</span></div>
+        <div class="life-grid" id="life-grid"></div>
+        <div class="life-note" id="life-note">这是角色自己的主观体感，不是诊断，也不是你身体的数据。 <button type="button" id="btn-open-observation" style="padding:2px 8px;font-size:11px">查看完整观察面板 →</button></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>今日概览</h2><span class="sub" id="today-date"></span></div>
+        <div class="mini-grid" id="today-grid"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>此刻</h2><span class="sub">正在进行，或接下来</span></div>
+        <div id="now-card"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>今天的安排</h2><span class="sub" id="progress-text"></span></div>
+        <div id="timeline"></div>
+      </section>
+    </div>
+    <aside>
+      <section class="panel">
+        <div class="panel-head"><h2>动态与记忆</h2><span class="sub">资料</span></div>
+        <div class="dyn" id="dynamic-list"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>她惦记的</h2><span class="sub">有期限</span></div>
+        <div class="list" id="continuity-list"></div>
+      </section>
+    </aside>
+  </div>
+</section>
+
+<section id="view-schedule" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>今日安排细节</h2><span class="sub" id="schedule-theme"></span></div>
+    <div id="schedule-list"></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>没说完与锚点</h2><span class="sub">慢慢变，不立刻翻篇</span></div>
+    <div class="list" id="schedule-continuity"></div>
+  </section>
+</section>
+
+<section id="view-notes" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>日记</h2><span class="sub">安静的日子不写</span></div>
+    <div class="list-item"><div class="text" id="diary-text"></div></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>梦</h2><span class="sub">睡着时的事</span></div>
+    <div class="list-item"><div class="text" id="dream-text"></div></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>最近记忆</h2><span class="sub">带出处，不编造</span></div>
+    <div class="list" id="recent-memory"></div>
+  </section>
+</section>
+
+<section id="view-ability" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>运行能力</h2><span class="sub">状态来自本机后端</span></div>
+    <div class="ability-grid" id="ability-grid"></div>
+    <div class="tools">
+      <button id="btn-diary">写今天的日记</button>
+      <button id="btn-dream">做一个梦</button>
+      <button id="btn-reschedule">重新安排今天</button>
+      <button id="btn-summarize">整理记忆</button>
+      <button id="btn-maintenance">运行维护</button>
+      <button id="btn-export">导出 JSONL</button>
+      <button id="btn-refresh-ability">刷新</button>
+    </div>
+    <div class="tool-status" id="tool-status">日记、梦和今日安排都会读你们真实聊过的话来写，不是凭空编的。这些按钮都会实际执行，不是装饰。</div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>读法</h2><span class="sub">资料、功能、数据、工具分开</span></div>
+    <div class="dyn">
+      <div class="dyn-row"><div class="k">资料</div><div class="v">安排、日记、梦、记忆。没有“已开启”这种说法。</div></div>
+      <div class="dyn-row"><div class="k">数据</div><div class="v">精力、余韵、注意力、错误数。只显示指标，不假装成开关。</div></div>
+      <div class="dyn-row"><div class="k">工具</div><div class="v">整理记忆、维护、导出。点击才执行，不放在卡片里当装饰。</div></div>
+    </div>
+  </section>
+</section>
+
+<section id="view-observation" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>此刻的她</h2><span class="sub">状态、位置、当前片段</span></div>
+    <div class="life-grid" id="obs-hero"></div>
+    <div class="now" id="obs-current" style="margin-top:10px"></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>当前扮演状态</h2><span class="sub">角色自己的感受</span></div>
+    <div id="obs-state-pills" class="pills"></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>今日状态原始值</h2><span class="sub">只作背景，不报给她听</span></div>
+    <dl id="obs-state-values" class="dl"></dl>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>日记碎片</h2><span class="sub">安静的日子不写</span></div>
+    <div id="obs-diary" class="list"></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>日内状态变化</h2><span class="sub">记录是背景，不代表已经发生</span></div>
+    <div id="obs-changes" class="list"></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>用户交互影响</h2><span class="sub">哪些话影响了她</span></div>
+    <div id="obs-interaction" class="list"></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>记忆构成</h2><span class="sub">资料类型分布</span></div>
+    <div id="obs-memory" class="list"></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>生活日历</h2><span class="sub">阶段、节律与安排放在一张表</span></div>
+    <div class="cal-toolbar">
+      <button type="button" id="cal-prev">‹</button><strong id="cal-month">读取中</strong><button type="button" id="cal-next">›</button>
+      <button type="button" id="cal-today">今天</button><button type="button" id="cal-new" class="primary">新增记录</button>
+    </div>
+    <div id="cal-list" class="list" style="margin-top:10px"></div>
+    <details id="cal-editor" style="margin-top:12px"><summary>新增 / 编辑日历记录<small>长期区间、单次事件、周期规则、例外调整</small></summary>
+      <form id="cal-form" class="cal-form">
+        <input type="hidden" name="calendar_id" />
+        <label>类型<select name="kind"><option value="period">长期区间</option><option value="event">单次事件</option><option value="recurrence">周期规则</option><option value="exception">例外调整</option></select></label>
+        <label>标题<input name="title" maxlength="120" required placeholder="例如：暑假 / 工作日上学" /></label>
+        <label>开始日期<input name="start_date" type="date" required /></label>
+        <label>结束日期<input name="end_date" type="date" /></label>
+        <label>开始时间<input name="start_time" type="time" /></label>
+        <label>结束时间<input name="end_time" type="time" /></label>
+        <label>周期<select name="frequency"><option value="weekly">每周</option><option value="daily">每天</option><option value="monthly">每月</option><option value="yearly">每年</option></select></label>
+        <div class="tools"><button type="submit" class="primary">保存记录</button><button type="button" id="cal-clear">清空</button></div>
+      </form>
+    </details>
+    <div class="tool-status" id="cal-status" style="margin-top:8px"></div>
+  </section>
+</section>
+</main>
+<script>
+const API='http://127.0.0.1:8000';
+const $=id=>document.getElementById(id);
+const STATUS={done:'已落幕',doing:'进行中',todo:'待做',cancelled:'取消'};
+const MOOD={angry:'有点生气',sad:'有些低落',sulky:'闹别扭',warm:'心里暖暖的',soft:'平静柔和',shy:'有点不好意思',happy:'挺开心',troubled:'有点烦',hurt:'心里难受',flustered:'还有点慌',mask:'有点为难'};
+const KIND={user:'关于你',her:'关于她',relation:'关系',schedule:'日程',open_loop:'没做完的事',creative:'共同经历',preference:'偏好'};
+const esc=value=>String(value===undefined||value===null?'':value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const pct0to1=value=>Math.round(Math.max(0,Math.min(1,Number(value)||0))*100);
+const pct=value=>Math.max(0,Math.min(100,Math.round(Number(value)||0)));
+// F-P2-33: 失败时返回 fallback（原来恒返回 null，fallback 是死参数）
+async function api(path,fallback){try{const r=await fetch(API+path);if(!r.ok)return fallback;return await r.json()}catch(e){return fallback}}
+const numOrUnknown=value=>(value===null||value===undefined?'未知':String(value));
+function stripCard(label,value,desc){return '<div class="strip-card"><div class="label">'+esc(label)+'</div><div class="value">'+esc(value)+'</div><div class="desc">'+esc(desc)+'</div></div>'}
+function mini(label,value,desc,tone){return '<div class="mini '+(tone||'')+'"><div class="k">'+esc(label)+'</div><div class="v">'+esc(value)+'</div><div class="d">'+esc(desc)+'</div></div>'}
+function ability(name,value,ok){return '<div class="ability"><div class="k">'+esc(name)+'</div><div class="v '+(ok===true?'ok':ok===false?'off':'')+'">'+esc(value)+'</div></div>'}
+function lifeCard(label,item){
+  const special=!!(item&&item.special);
+  const text=item&&item.text?item.text:'未记录';
+  return '<div class="life'+(special?' special':'')+'"><div class="k"><span>'+esc(label)+'</span><i class="dot"></i></div><div class="v">'+esc(text)+'</div></div>'
+}
+function moodLabel(state){const m=Number(state.mood)||0;if(m<=-35)return '有些低落';if(m<=-12)return '不太痛快';if(m>=35)return '挺开心';if(m>=12)return '心情不错';return '还算平静'}
+function bandLabel(value){const v=Number(value)||0;return v>=80?'依赖':v>=60?'亲近':v>=40?'平常':v>=20?'别扭':'疏远'}
+function toneLabel(value){const v=Number(value)||0;return v<0.42?'有点生分':v<0.58?'平常':'亲近'}
+function minuteOf(at){const m=String(at||'').match(/^(\d{1,2}):(\d{2})$/);return m?Number(m[1])*60+Number(m[2]):null}
+function nowMinute(){const d=new Date();return d.getHours()*60+d.getMinutes()}
+// F-P1-12: 主面板(:418)与观察面板(:490)共用「最后一个 at<=now」取法，避免两处口径不一致
+function currentItemOf(items,nm){
+  const arr=(items||[]).slice().sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
+  const m=(nm===undefined?nowMinute():nm);
+  let cur=null;
+  for(const item of arr){const t=minuteOf(item.at);if(t!==null&&t<=m)cur=item;else break}
+  return cur
+}
+function agoText(ts){
+  const n=Number(ts||0);if(!n)return '未记录';
+  const min=Math.max(0,Math.floor((Date.now()-n*1000)/60000));
+  if(min<1)return '刚刚';if(min<60)return min+' 分钟前';
+  const h=Math.floor(min/60);if(h<24)return h+' 小时前';
+  return Math.floor(h/24)+' 天前';
+}
+function planNote(item){
+  const s=item.status||'todo';
+  if(s==='doing')return '这是她这一年段打算做的事，不是完成回执';
+  if(s==='todo')return '计划安排 · 还没到，或还没做';
+  if(s==='done')return '按角色计划标为已落幕，并非完成回执';
+  return '状态未记录';
+}
+function agendaRows(items,nm){
+  const arr=items.map(i=>({...i,_m:minuteOf(i.at)})).filter(i=>i._m!==null).sort((a,b)=>a._m-b._m);
+  if(!arr.length)return '<div class="empty">今天还没有安排</div>';
+  let currentIndex=-1;
+  arr.forEach((item,index)=>{if(item._m<=nm)currentIndex=index});
+  const metaText=currentIndex>=0?('当前第 '+(currentIndex+1)+' / '+arr.length+' 段'):('全天 '+arr.length+' 段');
+  return '<div class="tl-head"><div><strong>时间轴</strong><span class="count">'+metaText+'</span></div>'+
+    '<button type="button" id="btn-full-schedule">完整日程</button></div>'+
+    '<div class="tl-scroll"><ol class="tl-list">'+arr.map((i,index)=>{
+      const status=i.status||'todo';
+      const isNow=index===currentIndex;
+      const meta=[i.mood,i.place].filter(Boolean).map(x=>'<span class="badge">'+esc(x)+'</span>').join('');
+      const label=isNow?(STATUS[status]||'进行中'):(STATUS[status]||status);
+      const detailText=String(i.detail||i.title||'');
+      const long=detailText.length>70;
+      const key='tl_'+index;
+      return '<li class="tl-item'+(isNow?' now':'')+'"'+(isNow?' aria-current="step"':'')+'>'+
+        '<div class="tl-time"><b>'+esc(i.at||'')+'</b>'+(i.end?'<small>至 '+esc(i.end)+'</small>':'')+'</div>'+
+        '<div class="tl-card"><p class="tl-detail'+(long?' is-clamped':'')+'">'+esc(detailText)+'</p>'+
+        (long?'<button type="button" class="tl-more" data-tl-key="'+key+'" aria-expanded="false">展开全文</button>':'')+
+        '<div class="tl-foot"><span class="badge '+esc(status)+'">'+esc(label)+'</span>'+meta+'</div>'+
+        (i.her_words?'<div class="tl-quote">「'+esc(i.her_words)+'」</div>':'')+'</div></li>'
+    }).join('')+'</ol></div>'
+}
+function scrollToCurrentTimeline(){
+  requestAnimationFrame(()=>{
+    const scroller=document.querySelector('.tl-scroll');
+    const active=document.querySelector('.tl-item.now');
+    if(!scroller||!active)return;
+    scroller.scrollTop=Math.max(0,active.offsetTop-(scroller.clientHeight-active.offsetHeight)/2);
+  });
+}
+document.addEventListener('click',(event)=>{
+  const more=event.target&&event.target.closest?event.target.closest('.tl-more'):null;
+  if(more){
+    const detail=more.previousElementSibling;
+    const expanded=more.getAttribute('aria-expanded')==='true';
+    if(detail)detail.classList.toggle('is-clamped',expanded);
+    more.setAttribute('aria-expanded',String(!expanded));
+    more.textContent=expanded?'展开全文':'收起详情';
+    return;
+  }
+  if(event.target&&event.target.id==='btn-full-schedule'){
+    const tab=document.querySelector('.tabs button[data-view="view-schedule"]');
+    if(tab)tab.click();
+  }
+});
+function agendaHtml(items,nm){return agendaRows(items,nm)}
+function groupedTimelineHtml(items,nm){return agendaRows(items,nm===undefined?nowMinute():nm)}
+function continuityHtml(cont){const rows=[];if(cont.unfinished)rows.push('<div class="list-item"><div class="meta">没说完</div><div class="text">'+esc(cont.unfinished)+'</div></div>');
+  for(const a of (cont.anchors||[]))rows.push('<div class="list-item"><div class="meta">锚点</div><div class="text">'+esc(a)+'</div></div>');
+  rows.push('<div class="list-item"><div class="meta">慢变基调</div><div class="text">'+esc(toneLabel(cont.tone))+'</div></div>');
+  rows.push('<div class="list-item"><div class="meta">主动开口</div><div class="text">'+(cont.initiative_ok===false?'今天已停':'仍然可用')+'</div></div>');
+  return rows.join('')}
+async function load(){
+  // 首次打开/切角色后数据可能还没就绪（如 /api/daily 懒生成要几秒），
+  // 过去直接渲染空对象→满屏空白，用户以为面板坏了。显示读取中，稍后自动重拉。
+  if (!window.__companionLoaded) {
+    $('tool-status').textContent = '正在读取她的陪伴数据…';
+  }
+  const raw=await Promise.all([
+    api('/api/state',{}),api('/api/daily',{}),api('/api/observability',{}),api('/api/continuity',{}),
+    api('/api/health',{}),api('/api/memory',{}),api('/api/public-config',{}),api('/api/reactions',{}),
+    api('/api/life-state',{})
+  ]);
+  const [state,daily,obs,cont,health,memory,pub,reactions,life]=raw.map((v,i)=>v||{__unknown:true,i});
+  if(raw.some(v=>v===null))$('tool-status').textContent='部分数据读取失败，显示为未知。';
+  $('life-grid').innerHTML=
+    lifeCard('身体感受',life.health)+lifeCard('饥饿',life.hunger)+lifeCard('在忙吗',life.busy)+lifeCard('位置',life.location)+
+    lifeCard('困倦',life.sleep_feel)+    lifeCard('精力',{text:state.energy<30?'有点撑不住':state.energy<60?'还算够用':'精神还行',special:state.energy<30})+
+    lifeCard('疲倦',{text:state.fatigue>70?'有点累了':state.fatigue>40?'稍微有点乏':'还好',special:state.fatigue>70})+
+    lifeCard('睡眠',{text:state.sleep_state==='asleep'?'睡梦里':state.sleep_state==='drowsy'?'有点困':'醒着',special:state.sleep_state!=='awake'});
+  const items=(daily.items||[]).slice().sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
+  const nm=nowMinute();
+  const current=currentItemOf(items,nm); // F-P1-12
+  const ready=['llm_ready','asr_ready','vision_ready'].filter(k=>health[k]).length;
+  $('headline').textContent=daily.theme?daily.theme+' · 她今天怎么样，心里装着什么':'她今天怎么样，心里装着什么';
+  $('today-date').textContent=daily.date||'今天';
+  $('schedule-theme').textContent=daily.theme||'';
+  $('strip').innerHTML=
+    stripCard('今天',daily.date||'—',(daily.theme||'安排还没生成')+' · '+items.length+' 项')+
+    stripCard('状态',moodLabel(state),'精力 '+pct(state.energy)+' · 疲倦 '+pct(state.fatigue))+
+    stripCard('记忆',numOrUnknown(memory.__unknown?null:memory.timeline_count)+(memory.__unknown?'':' 条'),'断言 '+numOrUnknown(memory.assertion_count===null?null:memory.assertion_count)+' 条 · 事实 '+((memory.core_facts||[]).length))+
+    stripCard('系统',ready+' / 3 就绪','错误 '+numOrUnknown(obs.__unknown?null:obs.errors)+' 条 · 表情 '+numOrUnknown(reactions.__unknown?null:reactions.assets)+' 张');
+
+  const v=Number(state.affection)||0;
+  const linger=state.lingering&&pct0to1(state.lingering.intensity)>0?state.lingering:null;
+  $('today-grid').innerHTML=
+    mini('精力',pct(state.energy)+'%','今天还能撑多久',state.energy<30?'warn':'')+
+    mini('疲倦',pct(state.fatigue)+'%',state.fatigue>70?'该歇了':'还撑得住',state.fatigue>70?'warn':'')+
+    mini('心情',moodLabel(state),(Number(state.mood)||0)+' / 100','')+
+    mini('睡眠',state.sleep_state==='asleep'?'睡梦里':state.sleep_state==='drowsy'?'有点困':'醒着','她现在的样子','')+
+    mini('关系',bandLabel(v),pct(v)+' / 100','ok')+
+    mini('心情余韵',linger?(MOOD[linger.mood]||linger.mood):'平静',linger?'还剩 '+pct0to1(linger.intensity)+'%':'现在没有余韵',linger?'warn':'ok');
+
+  $('now-card').innerHTML=current?
+    '<div class="now"><div class="row"><span class="when">'+esc(current.at||'')+'</span><span class="badge '+esc(current.status||'todo')+'">'+esc(STATUS[current.status]||current.status)+'</span></div>'+
+    '<h3>'+esc(current.title||'')+'</h3>'+
+    ((current.mood||current.place)?'<div class="meta">'+esc(current.mood||'平静')+(current.place?' · '+esc(current.place):'')+'</div>':'')+
+    (current.detail?'<div class="quote">'+esc(current.detail)+'</div>':'')+
+    (current.her_words?'<div class="quote">「'+esc(current.her_words)+'」</div>':'')+
+    '<div class="quote" style="font-size:10px;color:#98a1a9">'+esc(planNote(current))+' · 状态更新于 '+agoText(state.last_interaction)+'</div></div>':
+    '<div class="empty">这会儿她没有特别在做什么</div>';
+
+  $('progress-text').textContent=items.length+' 项 · 现在 '+String(Math.floor(nm/60)).padStart(2,'0')+':'+String(nm%60).padStart(2,'0');
+  $('timeline').innerHTML=agendaHtml(items,nm);
+  $('schedule-list').innerHTML=groupedTimelineHtml(items,nm);
+  scrollToCurrentTimeline();
+  $('schedule-continuity').innerHTML=continuityHtml(cont);
+  $('continuity-list').innerHTML=continuityHtml(cont);
+
+  const recent=(memory.assertions||[])[0];
+  const dyn=[];
+  dyn.push('<div class="dyn-row"><div class="k">最近记忆</div><div class="v">'+(recent?esc(recent.text):'还没有提炼出记忆')+'</div></div>');
+  dyn.push('<div class="dyn-row"><div class="k">今天的日记</div><div class="v">'+(daily.diary?esc(String(daily.diary).slice(0,90))+'…':'还没写')+'</div></div>');
+  dyn.push('<div class="dyn-row"><div class="k">慢变基调</div><div class="v">'+esc(toneLabel(cont.tone))+'</div></div>');
+  dyn.push('<div class="dyn-row"><div class="k">她此刻</div><div class="v">'+esc(life.location&&life.location.text?life.location.text:'书桌前')+' · '+esc(life.busy&&life.busy.text?life.busy.text:'不忙')+'</div></div>');
+  dyn.push('<div class="dyn-row"><div class="k">她惦记的</div><div class="v">'+(cont.unfinished?esc(cont.unfinished):'暂时没有没说完的事')+'</div></div>');
+  $('dynamic-list').innerHTML=dyn.join('');
+
+  $('diary-text').textContent=daily.diary||'今天还没写。安静的日子不需要硬写。';
+  $('dream-text').textContent=daily.dream||'还没做过梦。';
+  $('recent-memory').innerHTML=(memory.assertions||[]).length?(memory.assertions||[]).slice(0,8).map(a=>
+    '<div class="list-item"><div class="meta">'+esc(KIND[a.kind]||a.kind)+' · 出处 '+(()=>{try{return JSON.parse(a.source_ids||'[]').length+' 条'}catch(e){return '来源读取失败'}})()+'</div><div class="text">'+esc(a.text)+'</div></div>').join(''):'<div class="empty">还没有记忆，聊几句再回来</div>';
+
+  const tts=pub.tts||{};
+  $('ability-grid').innerHTML=
+    ability('对话',health.llm_ready?'就绪':'未配置',!!health.llm_ready)+
+    ability('听写',health.asr_ready?'就绪':'未配置',!!health.asr_ready)+
+    ability('看屏',health.vision_ready?'就绪':'未配置',!!health.vision_ready)+
+    ability('声音',tts.enabled?'已启用（设置项）':'未启用（设置项）',!!tts.enabled)+
+    ability('表情包',(reactions.assets||0)+' 张',(reactions.assets||0)>0)+
+    ability('错误',numOrUnknown(obs.__unknown?null:obs.errors)+' 条',obs.__unknown?null:(obs.errors===0));
+  loadObservation();
+  window.__companionLoaded = true;
+  // 后端 /api/daily 改为非阻塞：首开若返回 pending，说明后台正在生成今日安排。
+  // 这里隔几秒重拉一次（最多 8 次），拿到后自动显示，不用用户手动刷新。
+  if (daily && daily.pending && !window.__dailyPoll) {
+    window.__dailyPoll = { n: 0 };
+    const poll = async () => {
+      window.__dailyPoll.n++;
+      try {
+        const d = await api('/api/daily', {});
+        if (d && !d.pending) {
+          window.__dailyPoll = null;
+          load();
+          return;
+        }
+      } catch (e) {}
+      if (window.__dailyPoll && window.__dailyPoll.n < 8) setTimeout(poll, 3000);
+      else window.__dailyPoll = null;
+    };
+    setTimeout(poll, 3000);
+  }
+  if ($('tool-status').textContent === '正在读取她的陪伴数据…') $('tool-status').textContent = '';
+}
+let calMonth=new Date();
+async function loadObservation(){
+  const [tl,cal]=await Promise.all([api('/api/memory/timeline',{}),api('/api/calendar',{})]);
+  const life=await api('/api/life-state',{});
+  const state=await api('/api/state',{});
+  const daily=await api('/api/daily',{});
+  const memory=await api('/api/memory',{});
+  $('obs-hero').innerHTML=
+    lifeCard('身体感受',life&&life.health)+lifeCard('饥饿',life&&life.hunger)+lifeCard('在忙吗',life&&life.busy)+lifeCard('位置',life&&life.location)+
+    lifeCard('困倦',life&&life.sleep_feel)+lifeCard('精力',{text:state&&state.energy<30?'有点撑不住':'精神还行',special:state&&state.energy<30});
+  const items=daily&&daily.items||[];
+  const current=currentItemOf(items); // F-P1-12: 与主面板一致，取最后一个 at<=now
+  $('obs-current').innerHTML=current?'<div class="row"><span class="when">'+esc(current.at||'')+'</span><span class="badge">当前片段</span></div><h3>'+esc(current.title||'')+'</h3><div class="quote">'+esc(current.detail||'')+'</div>':'<div class="empty">现在没有进行中的片段</div>';
+  const pillData=[['health','身体感受',life&&life.health],['hunger','饥饿',life&&life.hunger],['busy','在忙吗',life&&life.busy],['location','位置',life&&life.location],['sleep_feel','困倦',life&&life.sleep_feel]];
+  $('obs-state-pills').innerHTML=pillData.map(([k,label,v])=>'<span class="pill'+(v&&v.special?' special':'')+'">'+esc(label)+'：'+esc(v&&v.text?v.text:'未记录')+'</span>').join('');
+  const rows=[['精力',state&&state.energy],['疲倦',state&&state.fatigue],['心情',state&&state.mood],['睡眠',state&&state.sleep_state],['关系',state&&state.affection],['残余情绪',state&&state.lingering?state.lingering.mood:'平静']];
+  $('obs-state-values').innerHTML=rows.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v===undefined?'未知':v)+'</dd></div>').join('');
+  $('obs-diary').innerHTML=daily&&daily.diary?'<div class="list-item"><div class="text">'+esc(daily.diary)+'</div></div>':'<div class="empty">今天还没有日记</div>';
+  const timeline=((tl&&tl.items)||[]).slice(0,20);
+  $('obs-changes').innerHTML=timeline.length?timeline.map(item=>'<div class="list-item"><div class="meta">#'+item.id+' · '+esc(item.at||'')+' · '+esc(item.speaker||'')+'</div><div class="text">'+esc(item.text||'')+'</div></div>').join(''):'<div class="empty">还没有可观察的状态变化</div>';
+  const userItems=timeline.filter(item=>item.speaker==='user');
+  $('obs-interaction').innerHTML=userItems.length?userItems.slice(0,10).map(item=>'<div class="list-item"><div class="meta">'+esc(item.at||'')+'</div><div class="text">'+esc(item.text||'')+'</div></div>').join(''):'<div class="empty">今天还没有对话记录</div>';
+  const facts=(memory&&memory.core_facts)||[],assertions=(memory&&memory.assertions)||[];
+  const kinds={};assertions.forEach(a=>kinds[a.kind]=(kinds[a.kind]||0)+1);
+  $('obs-memory').innerHTML='<div class="list-item"><div class="meta">稳定事实</div><div class="text">'+facts.length+' 条</div></div>'+Object.keys(kinds).map(k=>'<div class="list-item"><div class="meta">'+esc(KIND[k]||k)+'</div><div class="text">'+kinds[k]+' 条</div></div>').join('');
+  const records=(cal&&cal.records)||[];
+  $('cal-month').textContent=calMonth.getFullYear()+' 年 '+(calMonth.getMonth()+1)+' 月';
+  $('cal-list').innerHTML=records.length?records.map(r=>'<div class="list-item"><div class="meta">'+esc(r.kind)+' · '+esc(r.start_date)+(r.end_date?' → '+esc(r.end_date):'')+'</div><div class="text"><b>'+esc(r.title)+'</b></div></div>').join(''):'<div class="empty">还没有日历记录。新增一条试试。</div>';
+}
+document.querySelectorAll('.tabs button').forEach(btn=>{
+  btn.onclick=()=>{
+    document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b===btn));
+    ['view-overview','view-schedule','view-notes','view-ability','view-observation'].forEach(id=>$(id).hidden=id!==btn.dataset.view);
+  };
+});
+$('btn-refresh-top').onclick=load;
+$('btn-open-observation').onclick=()=>{
+  const tab=document.querySelector('.tabs button[data-view="view-observation"]');
+  if(tab)tab.click();
+};
+$('cal-prev').onclick=()=>{calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()-1,1);loadObservation()};
+$('cal-next').onclick=()=>{calMonth=new Date(calMonth.getFullYear(),calMonth.getMonth()+1,1);loadObservation()};
+$('cal-today').onclick=()=>{calMonth=new Date();loadObservation()};
+$('cal-new').onclick=()=>{$('cal-editor').open=true};
+$('cal-clear').onclick=()=>$('cal-form').reset();
+$('cal-form').onsubmit=async(event)=>{
+  event.preventDefault();
+  const form=new FormData($('cal-form'));
+  const payload={};form.forEach((v,k)=>payload[k]=v);
+  // F-P2-33: 保存包 try/catch，失败写 cal-status，不再静默无反馈
+  try{
+    const r=await fetch(API+'/api/calendar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const d=await r.json().catch(()=>({}));
+    $('cal-status').textContent=r.ok?'已保存':('保存失败：'+((d&&d.error)||r.status));
+  }catch(e){$('cal-status').textContent='保存失败：'+e.message;return}
+  loadObservation();
+};
+$('btn-refresh-ability').onclick=load;
+$('btn-reschedule').onclick=()=>tool('/api/daily/regenerate','重新安排');
+async function tool(path,label,payload){
+  $('tool-status').textContent=label+'…';
+  try{
+    const r=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:payload?JSON.stringify(payload):'{}'});
+    const d=await r.json();
+    $('tool-status').textContent=r.ok?(label+'完成'):(label+'失败：'+(d.error||r.status));
+  }catch(e){$('tool-status').textContent=label+'失败：'+e.message}
+  load();
+}
+$('btn-diary').onclick=()=>tool('/api/diary','写日记',{force:true});
+$('btn-dream').onclick=()=>tool('/api/dream','做梦');
+$('btn-summarize').onclick=()=>tool('/api/memory/summarize','整理记忆');
+$('btn-maintenance').onclick=()=>tool('/api/maintenance','运行维护');
+$('btn-export').onclick=()=>tool('/api/export','导出');
+load();
+
+// 定时自愈：面板打开期间若某次数据没就绪（首次生成日程/切角色时序），
+// 30 秒内会自动重拉，不必手动点刷新。页面隐藏时暂停，省资源。
+setInterval(() => {
+  if (document.visibilityState === 'visible') load();
+}, 30000);
+
+// 切换角色时重拉数据：本面板的数据全走后端 API，而后端按 active_role 分库，
+// 但面板一旦打开就不会自己刷新——过去开着面板切角色会一直显示旧角色的数据。
+// theme.js 已经监听 character-changed 换主题色，这里只管数据。
+if (window.petAPI && window.petAPI.onCharacterChanged) {
+  let lastRole = '';
+  let swapTimer = null;
+  window.petAPI.onCharacterChanged((id) => {
+    const next = String(id || '');
+    if (!next || next === lastRole) return;
+    lastRole = next;
+    clearTimeout(swapTimer);
+    // 主进程切角色会先后端同步再广播；稍等一拍再拉，避免读到上一个角色的数据
+    swapTimer = setTimeout(() => {
+      $('tool-status').textContent = '已切换角色，正在重新读取…';
+      Promise.all([load(), loadObservation()]).then(() => {
+        $('tool-status').textContent = '';
+      }).catch(() => { $('tool-status').textContent = '切换后读取失败，请点刷新'; });
+    }, 350);
+  });
+}
+</script>
+  <script src="theme.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "id": "hello-minimal",
+  "name": "打个招呼（示例）",
+  "version": "1.0.0",
+  "description": "最小插件示例：在右键菜单里加一个「打个招呼」，点了让她说一句。",
+  "author": "NightCord5",
+  "main": "main.js",
+  "apiVersion": 1,
+  "pets": ["*"]
+}

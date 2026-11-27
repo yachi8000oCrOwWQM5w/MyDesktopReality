@@ -1,0 +1,66 @@
+# ===== 密钥与个人数据（绝不能进仓库）=====
+config.json
+**/config.json
+!config.example.json
+data/
+**/data/
+*.db
+*.db-*
+*.log
+**/window-state.json
+**/plugins.json
+**/tts_cache/
+**/character-packs/
+**/plugin-data/
+**/userData/
+
+# ===== 第三方原包 / 参考素材（版权不属于本项目）=====
+SEKAI桌宠/
+pjsk桌宠helper_v1.2.docx
+Viola-character-pack-v1.0.0/
+Viola-character-pack-v1.0.0.zip
+
+# ===== L2D 模型 / 音频素材（版权与体积原因，走 Release 分发）=====
+frontend/assets/model/
+frontend/assets/voice/
+*.moc3
+*.model3.json
+*.physics3.json
+*.motion3.json
+*.exp3.json
+*.wav
+*.mp3
+*.ogg
+*.m4a
+*.gif
+
+# ===== Python 运行时（构建产物）=====
+frontend/runtime/
+
+# ===== 构建产物 / 分发包（体积大，用 Release 发布）=====
+dist/
+dist-clean/
+build/
+*.zip
+*.exe
+*.msi
+
+# ===== 备份 / 临时 =====
+_backup_*/
+_*/
+~$*
+*.tmp
+*.bak
+*.swp
+
+# ===== 运行环境 =====
+node_modules/
+**/node_modules/
+__pycache__/
+**/__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# ===== 文档二进制（按需自行加入）=====
+*.docx
