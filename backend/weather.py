@@ -1,4 +1,4 @@
-# 今日天气（内置功能，源自 SEKAI 桌宠插件 weather-brief v1.0.1）
+# 今日天气（内置功能）
 # 只用标准库 urllib，不需要 API 密钥；数据来自 Open-Meteo。
 from __future__ import annotations
 

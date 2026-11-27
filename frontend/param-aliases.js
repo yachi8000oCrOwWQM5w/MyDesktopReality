@@ -1,4 +1,4 @@
-/* Live2D 参数名兼容层：让非 SEKAI 模型也能眨眼/呼吸/对口型。
+/* Live2D 参数名兼容层：让不同来源的模型也能眨眼/呼吸/对口型。
  *
  * 背景：项目代码写死 Cubism 2 风格的驼峰参数名（ParamMouthOpenY），
  * 而 Cubism 4 官方导出常用下划线大写（PARAM_MOUTH_OPEN_Y）。

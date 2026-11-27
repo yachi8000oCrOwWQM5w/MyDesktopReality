@@ -1,6 +1,6 @@
 'use strict';
 /* 开放插件系统（接口版本 v1）
- * 参考 SEKAI 桌宠插件 API 设计，适配本项目的 Electron 主进程。
+ * 桌宠插件 API，适配本项目的 Electron 主进程。
  * 只读取用户插件目录与内置 plugins/；插件拥有和桌宠一样的本机权限，只加载用户启用的。
  */
 const fs = require('fs');

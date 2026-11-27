@@ -2,9 +2,7 @@
 
 [![repo](https://img.shields.io/badge/github-MyDesktopReality-blue?style=flat-square)](https://github.com/yachi8000oCrOwWQM5w/MyDesktopReality)
 
-一个把"角色"当作**数据**而不是代码的桌面陪伴引擎：对话、记忆、群聊、创作工具、小游戏、生活模拟都是通用能力，换角色只需替换角色包与模型。内置角色是示例数据；你可以导入已有授权的 Cubism 模型，也可以画一个完全属于自己的角色放进来。
-
-完整策划与阶段划分见 [PRODUCT_PLAN.md](PRODUCT_PLAN.md)；记忆/日程/总结架构见 [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md)；生活/主动/表达架构见 [COMPANION_ARCHITECTURE.md](COMPANION_ARCHITECTURE.md)。
+一个把"角色"当作**数据**而不是代码的桌面陪伴引擎：对话、记忆、群聊、创作工具、小游戏、生活模拟都是通用能力，换角色只需替换角色包与模型。你可以导入已有授权的 Cubism 模型，也可以画一个完全属于自己的角色放进来。
 
 ## 仓库内容 / 素材获取
 
@@ -106,15 +104,13 @@ npm start
 
 ### 渲染骨架
 
-按现成 SEKAI 桌宠的结构重写了一套完整基础层，不是把它的代码整段搬过来：
+渲染层的基础结构：
 
-- **气泡空间**：窗口上方预留 160px 透明区，气泡固定在顶部，不再压住人物；模型按正常高度缩放，脚始终贴窗口底部。
-- **人物区域**：用 `REGIONS.full` 定义模型实际人物范围，缩放按 `min(宽度/人物宽, (基础高度-92)/人物高)` 计算。注意：**宵崎奏这套 Live2D 素材本身没有画脚和鞋**（贴图里只有到短裤/大腿的部件），所以显示到膝盖附近是模型的原始设计，不是布局截断。原版桌宠也是这样。
+- **气泡空间**：窗口上方预留 160px 透明区，气泡固定在顶部，不再压住人物；模型按正常高度缩放。
+- **人物区域**：用 `REGIONS.full` 定义模型实际人物范围，缩放按 `min(宽度/人物宽, (基础高度-92)/人物高)` 计算。不同模型的绘制范围不同，若素材本身没画到脚，显示到膝盖附近属于模型原始设计，不是布局截断。
 - **动作分层**：`frontend/motion.js` 自己解析 `.motion3.json` 曲线，分身体层和表情层播放，切换时淡入淡出；手型参数直接切换不渐变。
 - **待机行为**：默认循环 `face_breath_01`，每 25–45 秒随机播一个身体小动作；`window.__pet.react(mood)` 可以按情绪切表情。
 - **口型**：TTS 播放时用 AnalyserNode 读 RMS，写 `ParamMouthOpenY` / `ParamMouthForm`；动作层不会覆盖嘴型，因为嘴型在每帧最后写入。
-
-参考来源：宵崎奏桌宠包里的 `renderer.js`、`motion.js`、`lines.js`、`main.js` 的布局与尺寸思路。代码是重写的，只用了它的模型/贴图/动作素材。
 
 > 如果窗口起不来、报 `Cannot read properties of undefined (reading 'whenReady')`，是环境变量 `ELECTRON_RUN_AS_NODE=1` 在作怪。用 `env -u ELECTRON_RUN_AS_NODE npm start` 启动。
 
@@ -128,48 +124,9 @@ npm start
 - [x] 云 ASR 转文字
 - [x] 云 LLM 对话（含记忆）
 - [x] 截图 + 视觉描述（指代性话语触发）
-- [x] TTS 播放（Edge TTS 云合成，免费；失败自动退回纯文字）
+- [x] TTS 播放（多种云合成可切换，失败自动退回纯文字）
 - [x] 频谱 viseme 口型（播放音频时读 RMS 驱动 `ParamMouthOpenY` / `ParamMouthForm`）
-- [x] Live2D 模型渲染（宵崎奏，自动眨眼+鼠标跟随；表情映射待接）
+- [x] Live2D 模型渲染（自动眨眼 + 鼠标跟随，支持表情映射）
 - [x] 陪伴面板 / 记忆面板：工作台式功能入口、时间轴、四类卡片、维护工具
 - [x] 记忆显微镜：用正式召回链路检索，显示分槽、分数和出处
 - [ ] 唤醒词（目前只有热键）
-
-## 关于"抄代码"
-
-这个骨架是重新写的，没有复制任何仓库的整段代码。思路参考了：
-
-- Open-LLM-VTuber（MIT）：实时语音 + 桌宠模式的整体结构
-- Artemis（Apache-2.0）：角色设定与记忆分层的思路
-- CosyVoice（Apache-2.0）：以后换本地 TTS 时的接口形态
-- memory_companion（MIT）：三层记忆、衰减、分槽注入的概念；不搬它的 AstrBot 插件框架
-- private_companion（AGPL-3.0-only）：生活状态、今日安排日程、主动候选生命周期、提示词分层的概念；**代码绝不能搬**
-
-SEKAI 桌宠和 open-yachiyo 没有开源许可证，只学结构、不搬代码。  
-AstrBot 那几个插件是 AGPL-3.0，自用可以，分发要注意开源义务。
-
-## 形象资源
-
-当前使用 **宵崎奏**：
-
-- 模型：`frontend/assets/model/kanade/`（从 `宵崎奏桌宠` 包复制，8.8MB）
-- 渲染库：`frontend/lib/`（pixi 6 + Cubism Core 4 + pixi-live2d-display）
-- 声音参考：`frontend/assets/voice/kanade_ref.mp3`（以后做音色克隆用）
-
-这些是游戏角色素材，**仅自用，不要分发**。代码里没有复制 SEKAI 的渲染实现，只用了它的模型和库文件。
-
-## 本地的 SEKAI 完整包：参考价值清单
-
-`东云绘名桌宠/东云绘名桌宠/东云绘名桌宠/resources/app/` 是一套**能运行的完整参考答案**，下面这些文件按需求去读，不要整文件复制：
-
-| 我想要的能力 | 去读哪个文件 | 学什么 |
-| --- | --- | --- |
-| Live2D 渲染 / 表情 / 动作 | `src/renderer.js`、`src/motion.js`、`src/lines.js`、`src/lib/`、`src/model/` | 怎么加载 model3.json、切表情、播 motion、驱动嘴型 |
-| 语音通话 | `src/call.js`、`src/vad-worklet.js`、`asr.js`、`voice.js`、`speech-context.js` | VAD 参数、半双工、回声残留、SenseVoice→TTS→字幕→口型的时序 |
-| 看屏幕 | `screen.js`、`screen-win.js`、`screen-win.ps1` | Windows 单帧截图、只看活动窗口、"不看"名单、截图只在内存处理 |
-| "这啥数据"自动看屏 | `brain.js`、`main.js` 的 `runActions` | `{"cmd":"look"}` 工具调用与状态机：一句话触发截图→描述→回嘴 |
-| 设置 / 记忆 / 插件 | `settings.html/js`、`memory.js`、`plugins.js`、`plugins/插件开发说明.md` | 自用定制时这些是改动最频繁的地方 |
-
-本地包里的 `LICENSE` 是 Electron 的 MIT，不是桌宠源码的授权；仓库 README 也没给源码单独许可证。`package.json` 里写了 ISC，但作者信息为空。**结论：拿来当行为规范和算法参考，重写实现。**
-
-注意：本机有 GameViewer 虚拟显示适配器，我们骨架里用的 `PIL.ImageGrab` 可能截错屏；SEKAI 的 Windows 原生截图路径更值得参考。

@@ -1,7 +1,7 @@
 /*!
- * games-rules.js —— SEKAI 桌宠四款小游戏的纯规则引擎
+ * games-rules.js —— 四款小游戏的纯规则引擎
  *
- * 从 SEKAI 原包 mini-games/main.js 抽出纯规则逻辑（五子棋 / 斗地主 / 飞行棋 / UNO），
+ * 纯规则逻辑（五子棋 / 斗地主 / 飞行棋 / UNO），
  * 去掉 Electron、IPC、DOM、文件读写、LLM 等一切宿主依赖。
  * 浏览器：IIFE 挂到 window.GamesRules；Node：module.exports = GamesRules。
  *

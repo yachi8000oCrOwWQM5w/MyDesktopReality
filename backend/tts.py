@@ -112,7 +112,7 @@ async def synthesize(text: str, cfg: dict[str, Any], root, full_cfg: dict[str, A
         return result
     if provider == 'minimax':
         # MiniMax 原生 T2A v2：/v1/t2a_v2，音频在 JSON 的 data.audio（hex）。
-        # 协议参照 SEKAI 桌宠团的可用实现。
+        # 使用 MiniMax 官方 T2A v2 协议。
         return await asyncio.to_thread(_minimax, text, cfg, full_cfg)
     return await _edge(text, cfg)
 

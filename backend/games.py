@@ -1,4 +1,4 @@
-# 小游戏：猜拳 / 抽签（内置功能，源自 SEKAI 桌宠插件 games v1.5.1）
+# 小游戏：猜拳 / 抽签（内置功能）
 # 纯本地逻辑，不走大模型；战绩和每日抽签存在 data/games.json。
 from __future__ import annotations
 

@@ -45,6 +45,12 @@ build/
 *.exe
 *.msi
 
+# ===== 开发过程文档（不进公开仓库，本地保留）=====
+PRODUCT_PLAN.md
+MEMORY_ARCHITECTURE.md
+COMPANION_ARCHITECTURE.md
+*缺陷报告.md
+
 # ===== 备份 / 临时 =====
 _backup_*/
 _*/

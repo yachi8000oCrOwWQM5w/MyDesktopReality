@@ -45,7 +45,7 @@ let modelRefs = { faces: new Map(), motions: new Map() };  // 用户反馈 P0-3�
 const REGIONS = {
   full: { x0: 800, x1: 2350, y0: 850, y1: 4140 }
 };
-// 用户反馈 P0-4：外来模型不能套用 SEKAI 画布经验值。当前生效取景框：
+// 外来模型不能套用固定画布经验值。当前生效取景框：
 // 优先取角色配置里的 region 手动值，否则由 ModelRegion 自动测量，最后才回退 REGIONS.full。
 let activeRegion = REGIONS.full;
 // 角色缩放时给顶部气泡预留的空间。92px 太小——气泡实际用到 130px 会压到脸，
