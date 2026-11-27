@@ -13,7 +13,7 @@ from typing import Any
 from datetime import datetime
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, UploadFile, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -581,10 +581,18 @@ def tts_clone_list() -> Any:
 async def tts_clone_upload(file: UploadFile = File(...), text: str = Form(''), name: str = Form('')) -> Any:
     try:
         import tts as tts_provider
-        audio_bytes = await file.read()
+        # 限制上传大小（10MB）与文本长度，防内存/请求体滥用
+        MAX_UPLOAD = 10 * 1024 * 1024
+        audio_bytes = await file.read(MAX_UPLOAD + 1)
+        if len(audio_bytes) > MAX_UPLOAD:
+            return JSONResponse(status_code=413, content={"error": "参考音频不能超过 10MB"})
+        if not audio_bytes:
+            return JSONResponse(status_code=400, content={"error": "音频为空"})
+        if len(text) > 2000 or len(name) > 40:
+            return JSONResponse(status_code=400, content={"error": "文本或音色名过长"})
         uri = await asyncio.to_thread(
             tts_provider.upload_voice, CFG.get('tts', {}), audio_bytes,
-            file.filename or 'reference.mp3', text, name or 'kanade', CFG
+            file.filename or 'reference.mp3', text[:2000], (name or 'kanade')[:40], CFG
         )
         return {"ok": True, "uri": uri}
     except Exception as exc:
@@ -1132,20 +1140,9 @@ def save_turn(visible_text: str, reply: str, recalled: list[dict[str, Any]], moo
     # 修复 P-P1-1 / P-P2-8：history 存剥标记并限长版，timeline 存剥标记但保全文
     clean_user = _history_content(visible_text, limit=None)
     # 从 reply 里抠出心情/好感，存进 timeline 供聊天记录面板显示（原包 chat-archive 的做法）
-    mood_val = str(mood or '')
-    affection_val = ''
-    try:
-        import json as _j
-        obj = _j.loads(reply) if reply.strip().startswith('{') else {}
-        if isinstance(obj, dict):
-            mood_val = str(obj.get('mood') or mood_val)
-            aff = obj.get('affection')
-            if isinstance(aff, dict):
-                affection_val = str(aff.get('value') or aff.get('delta') or '')
-            elif aff not in (None, ''):
-                affection_val = str(aff)[:80]
-    except Exception:
-        pass
+    # 优先用 parse_reply 从 JSON 外壳剥出的结构化字段；回退到 judge_mood 的粗判。
+    mood_val = str(_last_reply_meta.get('mood') or mood or '')
+    affection_val = str(_last_reply_meta.get('affection') or '')
     history.append({"role": "user", "content": _history_content(clean_user)})
     history.append({"role": "assistant", "content": _history_content(reply)})
     # 修复 B-P2-1：history 只保留滚动窗口，避免长期挂机内存线性增长
@@ -1261,8 +1258,15 @@ def post_turn(user_text: str, visible_text: str, reply: str, japanese: str,
 
 # NEW-B-4: 从模型原始输出中解析 JSON、提取台词/日语/do 动作。/api/chat 与
 # /api/chat/stream 共用，避免流式客户端看到原始 JSON 串、done 里带脏数据。
+# parse_reply 从 JSON 外壳里剥出的结构化字段，供 save_turn 写入 timeline。
+# 同一轮对话是同步链路（parse→post_turn→save_turn），用模块变量传递即可。
+_last_reply_meta: dict[str, str] = {}
+
+
 def parse_reply(raw: str) -> tuple[str, str, list[dict[str, Any]]]:
     import re  # 局部导入：本文件其它 re 用法也是局部的，保持风格一致
+    global _last_reply_meta
+    _last_reply_meta = {}
     display_reply = str(raw or '').strip()
     japanese = ''
     chat_actions: list[dict[str, Any]] = []
@@ -1273,6 +1277,15 @@ def parse_reply(raw: str) -> tuple[str, str, list[dict[str, Any]]]:
             if isinstance(parsed, dict) and parsed.get('reply'):
                 display_reply = str(parsed['reply'])
                 japanese = str(parsed.get('ja', '') or '')
+                # 结构化心情/好感：优先用模型给的细粒度值，别等 save_turn 去猜已剥壳的文本
+                _mood = str(parsed.get('mood') or '').strip()
+                _aff = parsed.get('affection')
+                if isinstance(_aff, dict):
+                    _aff = _aff.get('value') or _aff.get('delta') or ''
+                _last_reply_meta = {
+                    'mood': _mood[:80],
+                    'affection': str(_aff or '')[:80],
+                }
                 _do = parsed.get('do')
                 _list = _do if isinstance(_do, list) else ([_do] if isinstance(_do, dict) else [])
                 _allowed = {
@@ -1627,7 +1640,7 @@ def proactive_check(idle_sec: int = 0) -> Any:
 
 @app.post("/api/proactive/speak")
 def proactive_speak(payload: dict[str, str]) -> Any:
-    hint = str(payload.get('hint', ''))
+    hint = str(payload.get('hint', ''))[:300]   # 防止伪造超长/注入文本烧 token
     kind = str(payload.get('kind', ''))
     if not hint:
         return JSONResponse(status_code=400, content={"error": "没有话题"})
@@ -1671,7 +1684,8 @@ def proactive_speak(payload: dict[str, str]) -> Any:
                 '两个条件都满足才回答"是"，否则回答"否"。只回答一个字。'},
             {'role': 'user', 'content': '【最近对话】\n' + _context + '\n\n【待审核的话】\n' + reply}
         ], timeout=30, max_tokens=5).strip()
-        if '否' in judge or '不' in judge:
+        _j = judge.strip().lower()
+        if '否' in judge or '不' in judge or _j in ('no', 'n', 'false') or _j.startswith('no'):
             return {"reply": "", "kind": kind, "rejected": True, "reason": "judge"}
     except Exception:
         pass  # 判不了就放行，不让她失语
@@ -1906,7 +1920,10 @@ def group_chat(payload: dict[str, Any]) -> Any:
     ids = [str(x).strip() for x in ids if character_store.get(str(x).strip())][:8]
     if not ids:
         return JSONResponse(status_code=400, content={"error": "没有有效角色"})
-    max_lines = max(1, min(6, int(payload.get('max_lines', 4) or 4)))
+    try:
+        max_lines = max(1, min(6, int(payload.get('max_lines', 4) or 4)))
+    except (TypeError, ValueError):
+        max_lines = 4
     first = str(payload.get('first', '') or '').strip().lower()
     if first and first not in ids:
         first = ''
@@ -2058,9 +2075,16 @@ def group_chat(payload: dict[str, Any]) -> Any:
         except Exception as exc:
             log_error('群聊共享记忆写入', str(exc))
         # 每个说话人的个人库只留一条摘要（知道自己参与过，不塞整段对话）
-        for cid in set(l['who'] for l in lines):
+        # 空闲唠嗑没有用户输入，跳过个人索引，避免写「和大家聊了「」」这种空记录
+        if bool(payload.get('ambient')):
+            lines_personal = []
+        else:
+            lines_personal = lines
+        for cid in set(l['who'] for l in lines_personal):
             try:
                 with memory_store.connect_for(cid) as connection:
+                    # 未激活角色的库可能还没建表，先幂等初始化，否则 INSERT 静默丢失
+                    memory_store.init_db(connection)
                     connection.execute(
                         'INSERT INTO timeline (at, speaker, text, source) VALUES (?, ?, ?, ?)',
                         (now_text(), cid, f'【群聊索引】和大家聊了「{text[:40]}」。（完整记录在群聊共享记忆）', 'group_index')
@@ -2122,9 +2146,14 @@ def group_memory_clear(payload: dict[str, Any]) -> Any:
 
 
 @app.post("/api/read-file")
-def read_file(payload: dict[str, Any]) -> Any:
+async def read_file(request: Request, payload: dict[str, Any]) -> Any:
     """读本地文本文件给桌宠看。路径由用户经文件对话框/拖拽/明确确认提供。"""
     from pathlib import Path
+    # 防止本机恶意 file:// 页面 or opaqu origin(no-cors) 调此接口读任意文件：
+    # 应用内 fetch 不带 Origin 或带 127.0.0.1；null/file: 一律拒绝。
+    origin = (request.headers.get('origin') or '').strip().lower()
+    if origin in ('null',) or origin.startswith('file:'):
+        return JSONResponse(status_code=403, content={"error": "不允许来自本地文件的调用"})
     raw = str(payload.get('path', '') or '').strip()
     if not raw:
         return JSONResponse(status_code=400, content={"error": "没有文件路径"})
@@ -2477,7 +2506,7 @@ def chatlog(q: str = '', limit: int = 50, offset: int = 0,
         with memory_store.connect() as connection:
             total = connection.execute('SELECT COUNT(*) FROM timeline' + clause, args).fetchone()[0]
             rows = connection.execute(
-                'SELECT id, at, speaker, text, source, mood, affection, voice_id FROM timeline'
+                'SELECT id, at, speaker, text, source, mood, affection, voice_id, cache_key FROM timeline'
                 + clause + ' ORDER BY id DESC LIMIT ? OFFSET ?', args + [count, off]
             ).fetchall()
         return {"items": [dict(row) for row in rows], "keyword": keyword,
@@ -2493,14 +2522,18 @@ def chatlog_delete(payload: dict[str, Any]) -> Any:
         return JSONResponse(status_code=400, content={"error": "需要确认"})
     row_id = payload.get('id')
     clear_all = bool(payload.get('all'))
+    if not clear_all and not row_id:
+        return JSONResponse(status_code=400, content={"error": "缺少 id"})
+    try:
+        rid = int(row_id) if row_id and not clear_all else None
+    except (TypeError, ValueError):
+        return JSONResponse(status_code=400, content={"error": "id 必须是数字"})
     try:
         with memory_store.connect() as connection:
             if clear_all:
                 n = connection.execute('DELETE FROM timeline').rowcount
-            elif row_id:
-                n = connection.execute('DELETE FROM timeline WHERE id = ?', (int(row_id),)).rowcount
             else:
-                return JSONResponse(status_code=400, content={"error": "缺少 id"})
+                n = connection.execute('DELETE FROM timeline WHERE id = ?', (rid,)).rowcount
         history.clear()
         history.extend(_load_recent_history())
         return {"ok": True, "deleted": n}
@@ -2514,7 +2547,7 @@ def memory_timeline(limit: int = 30) -> Any:
     try:
         with memory_store.connect() as connection:
             rows = connection.execute(
-                'SELECT id, at, speaker, text, source, mood, affection, voice_id FROM timeline ORDER BY id DESC LIMIT ?',
+                'SELECT id, at, speaker, text, source, mood, affection, voice_id, cache_key FROM timeline ORDER BY id DESC LIMIT ?',
                 (max(1, min(100, int(limit or 30))),)
             ).fetchall()
         return {"items": [dict(row) for row in rows]}
@@ -2594,7 +2627,7 @@ def game_talk(payload: dict[str, Any]) -> Any:
 def say_record(payload: dict[str, Any]) -> Any:
     """插件发表"正式台词"时写入对话历史：只加一条 her，不伪造 user 输入。
     source='plugin' 便于聊天记录面板区分，仍走同一条 timeline/滚动窗口。"""
-    text = str(payload.get('text', '') or '').strip()
+    text = str(payload.get('text', '') or '').strip()[:2000]
     if not text:
         return JSONResponse(status_code=400, content={"error": "空台词"})
     tag = str(payload.get('tag', '') or '')[:40]
@@ -2724,16 +2757,21 @@ async def tts(payload: dict[str, str]) -> Any:
             content_type_from_provider = 'audio/mpeg'
 
         cost_store.note('tts', provider + ':' + voice, time.monotonic() - started, ok=True)
-        # 把这次合成的 cache key 回写到最近一条台词记录，供聊天记录面板"重播当时那条语音"。
-        # 只匹配 speaker=her 且 voice_id 还空着的最新一条，避免覆盖历史。
+        # 把这次合成的 cache key 回写到对应台词记录，供聊天记录面板"重播当时那条语音"。
+        # cache_key 独立列，不与 voice_id（音色名）混用；优先用前端传的 timeline id，
+        # 没有则用文本匹配兜底（宽松：原文含标记时归一化后仍可能不等）。
         try:
+            tid = payload.get('timeline_id')
             with memory_store.connect() as connection:
-                connection.execute(
-                    "UPDATE timeline SET voice_id=? WHERE id=(SELECT id FROM timeline "
-                    "WHERE speaker='her' AND text=? AND (voice_id='' OR voice_id IS NULL) "
-                    "ORDER BY id DESC LIMIT 1)",
-                    (key, _history_content(text, limit=None))
-                )
+                if tid:
+                    connection.execute('UPDATE timeline SET cache_key=? WHERE id=?', (key, int(tid)))
+                else:
+                    connection.execute(
+                        "UPDATE timeline SET cache_key=? WHERE id=(SELECT id FROM timeline "
+                        "WHERE speaker='her' AND (text=? OR text LIKE ?) AND (cache_key='' OR cache_key IS NULL) "
+                        "ORDER BY id DESC LIMIT 1)",
+                        (key, text, '%' + str(text)[:60] + '%')
+                    )
         except Exception:
             pass
         return {

@@ -80,7 +80,7 @@ async function load(append = false) {
 function render() {
   const box = $('entries');
   const list = view === 'fav' ? items.filter((it) => favorites[it.id]) : items;
-  $('meta').textContent = `共 ${total} 条${keyword ? '（关键词：' + esc(keyword) + '）' : ''}` +
+  $('meta').textContent = `共 ${total} 条${keyword ? '（关键词：' + keyword + '）' : ''}` +
     (view === 'fav' ? ` · 收藏 ${list.length} 条` : '') + ' · 只读展示';
   $('more').style.display = hasMore && view === 'all' ? 'block' : 'none';
   $('fav-manage').style.display = view === 'fav' ? '' : 'none';
@@ -105,7 +105,7 @@ function render() {
       <div class="text">${highlight(it.text || '')}</div>
       ${romaji ? `<span class="tag romaji">${esc(romaji)}</span>` : ''}
       <div class="ops">
-        ${it.speaker === 'her' && it.source !== 'sticker' ? `<button class="op voice" data-act="voice" data-id="${it.id}" data-text="${esc(it.text || '')}" data-vid="${esc(it.voice_id || '')}">${it.voice_id ? '重播当时语音' : '试听'}</button>` : ''}
+        ${it.speaker === 'her' && it.source !== 'sticker' ? `<button class="op voice" data-act="voice" data-id="${it.id}" data-text="${esc(it.text || '')}" data-vid="${esc(it.cache_key || '')}">${it.cache_key ? '重播当时语音' : '试听'}</button>` : ''}
         ${it.speaker === 'her' && /[\u3040-\u30ff]/.test(it.text || '') ? `<button class="op" data-act="romaji" data-id="${it.id}" data-text="${esc(it.text || '')}">${romaji ? '刷新音标' : '显示音标'}</button>` : ''}
         <button class="op fav" data-act="fav" data-id="${it.id}">${fav ? '★ 已收藏' : '☆ 收藏'}</button>
         <button class="op locate" data-act="locate" data-id="${it.id}" data-at="${esc(it.at || '')}" style="display:none">跳回原记录</button>

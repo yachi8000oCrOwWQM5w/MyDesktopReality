@@ -115,6 +115,10 @@ class ScreenCapture:
                 pass
             try:
                 process.terminate()
+                try: process.wait(timeout=2)
+                except Exception:
+                    try: process.kill()
+                    except Exception: pass
             except Exception:
                 pass
 

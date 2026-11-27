@@ -38,92 +38,102 @@ def connect_for(role_id: str | None = None) -> sqlite3.Connection:
     return connection
 
 
-def init_db() -> None:
+def init_db(connection: sqlite3.Connection | None = None) -> None:
+    """初始化记忆库表结构。传 connection 时在该连接上建表（用于群聊里未激活角色的库）。"""
+    if connection is not None:
+        _init_schema(connection)
+        return
     with connect() as connection:
+        _init_schema(connection)
+
+
+def _init_schema(connection: sqlite3.Connection) -> None:
+    connection.executescript(
+        '''
+        CREATE TABLE IF NOT EXISTS timeline (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at TEXT NOT NULL,
+            speaker TEXT NOT NULL,
+            text TEXT NOT NULL,
+            source TEXT DEFAULT 'chat',
+            summarized INTEGER DEFAULT 0,
+            mood TEXT DEFAULT '',
+            affection TEXT DEFAULT '',
+            voice_id TEXT DEFAULT '',
+            cache_key TEXT DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS assertions (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            text TEXT NOT NULL,
+            importance REAL DEFAULT 0.5,
+            salience REAL DEFAULT 1.0,
+            decay_class TEXT DEFAULT 'normal',
+            visibility TEXT DEFAULT 'normal',
+            mention_policy TEXT DEFAULT 'soft_echo',
+            source_ids TEXT DEFAULT '[]',
+            vector TEXT,
+            created_at TEXT NOT NULL,
+            last_mentioned_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS core_facts (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS assertions_fts USING fts5(
+            id UNINDEXED, text, tokenize='unicode61'
+        );
+        CREATE TABLE IF NOT EXISTS feedback_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            assertion_id TEXT NOT NULL,
+            signal TEXT NOT NULL,
+            at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_timeline_summarized ON timeline(summarized);
+        '''
+    )
+    # 平滑迁移：给老库的 timeline 补情绪/好感/音色列（聊天记录面板要用）
+    tl_cols = {row['name'] for row in connection.execute('PRAGMA table_info(timeline)')}
+    for column, definition in [
+        ('mood', "TEXT DEFAULT ''"),
+        ('affection', "TEXT DEFAULT ''"),
+        ('voice_id', "TEXT DEFAULT ''"),
+        ('cache_key', "TEXT DEFAULT ''")
+    ]:
+        if column not in tl_cols:
+            connection.execute('ALTER TABLE timeline ADD COLUMN ' + column + ' ' + definition)
+
+    # 平滑迁移：加列（SQLite 不支持 IF NOT EXISTS for column）
+    existing = {row['name'] for row in connection.execute('PRAGMA table_info(assertions)')}
+    for column, definition in [
+        ('occurred_at', 'TEXT'),
+        ('supersedes_id', 'TEXT'),
+        ('fingerprint', 'TEXT'),
+        ('emotional_weight', 'REAL DEFAULT 0.5'),
+        ('last_reinforced_at', 'TEXT')
+    ]:
+        if column not in existing:
+            connection.execute('ALTER TABLE assertions ADD COLUMN ' + column + ' ' + definition)
+
+    # FTS5 回填 + 同步触发器
+    try:
+        connection.execute('INSERT INTO assertions_fts(id, text) SELECT id, text FROM assertions WHERE id NOT IN (SELECT id FROM assertions_fts)')
         connection.executescript(
             '''
-            CREATE TABLE IF NOT EXISTS timeline (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                at TEXT NOT NULL,
-                speaker TEXT NOT NULL,
-                text TEXT NOT NULL,
-                source TEXT DEFAULT 'chat',
-                summarized INTEGER DEFAULT 0,
-                mood TEXT DEFAULT '',
-                affection TEXT DEFAULT '',
-                voice_id TEXT DEFAULT ''
-            );
-            CREATE TABLE IF NOT EXISTS assertions (
-                id TEXT PRIMARY KEY,
-                kind TEXT NOT NULL,
-                text TEXT NOT NULL,
-                importance REAL DEFAULT 0.5,
-                salience REAL DEFAULT 1.0,
-                decay_class TEXT DEFAULT 'normal',
-                visibility TEXT DEFAULT 'normal',
-                mention_policy TEXT DEFAULT 'soft_echo',
-                source_ids TEXT DEFAULT '[]',
-                vector TEXT,
-                created_at TEXT NOT NULL,
-                last_mentioned_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS core_facts (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            );
-            CREATE VIRTUAL TABLE IF NOT EXISTS assertions_fts USING fts5(
-                id UNINDEXED, text, tokenize='unicode61'
-            );
-            CREATE TABLE IF NOT EXISTS feedback_events (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                assertion_id TEXT NOT NULL,
-                signal TEXT NOT NULL,
-                at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_timeline_summarized ON timeline(summarized);
+            CREATE TRIGGER IF NOT EXISTS assertions_ai AFTER INSERT ON assertions BEGIN
+                INSERT INTO assertions_fts(id, text) VALUES (NEW.id, NEW.text);
+            END;
+            CREATE TRIGGER IF NOT EXISTS assertions_ad AFTER DELETE ON assertions BEGIN
+                DELETE FROM assertions_fts WHERE id = OLD.id;
+            END;
+            CREATE TRIGGER IF NOT EXISTS assertions_au AFTER UPDATE OF text ON assertions BEGIN
+                DELETE FROM assertions_fts WHERE id = OLD.id;
+                INSERT INTO assertions_fts(id, text) VALUES (NEW.id, NEW.text);
+            END;
             '''
         )
-        # 平滑迁移：给老库的 timeline 补情绪/好感/音色列（聊天记录面板要用）
-        tl_cols = {row['name'] for row in connection.execute('PRAGMA table_info(timeline)')}
-        for column, definition in [
-            ('mood', "TEXT DEFAULT ''"),
-            ('affection', "TEXT DEFAULT ''"),
-            ('voice_id', "TEXT DEFAULT ''")
-        ]:
-            if column not in tl_cols:
-                connection.execute('ALTER TABLE timeline ADD COLUMN ' + column + ' ' + definition)
-
-        # 平滑迁移：加列（SQLite 不支持 IF NOT EXISTS for column）
-        existing = {row['name'] for row in connection.execute('PRAGMA table_info(assertions)')}
-        for column, definition in [
-            ('occurred_at', 'TEXT'),
-            ('supersedes_id', 'TEXT'),
-            ('fingerprint', 'TEXT'),
-            ('emotional_weight', 'REAL DEFAULT 0.5'),
-            ('last_reinforced_at', 'TEXT')
-        ]:
-            if column not in existing:
-                connection.execute('ALTER TABLE assertions ADD COLUMN ' + column + ' ' + definition)
-
-        # FTS5 回填 + 同步触发器
-        try:
-            connection.execute('INSERT INTO assertions_fts(id, text) SELECT id, text FROM assertions WHERE id NOT IN (SELECT id FROM assertions_fts)')
-            connection.executescript(
-                '''
-                CREATE TRIGGER IF NOT EXISTS assertions_ai AFTER INSERT ON assertions BEGIN
-                    INSERT INTO assertions_fts(id, text) VALUES (NEW.id, NEW.text);
-                END;
-                CREATE TRIGGER IF NOT EXISTS assertions_ad AFTER DELETE ON assertions BEGIN
-                    DELETE FROM assertions_fts WHERE id = OLD.id;
-                END;
-                CREATE TRIGGER IF NOT EXISTS assertions_au AFTER UPDATE OF text ON assertions BEGIN
-                    DELETE FROM assertions_fts WHERE id = OLD.id;
-                    INSERT INTO assertions_fts(id, text) VALUES (NEW.id, NEW.text);
-                END;
-                '''
-            )
-        except Exception:
-            pass
+    except Exception:
+        pass
 
 
 def embed(texts: list[str], config: dict[str, Any]) -> list[list[float]] | None:

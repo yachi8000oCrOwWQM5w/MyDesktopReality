@@ -437,6 +437,8 @@ async function loadEconomy(){
   $('eco-status').textContent=st.sleep_state==='asleep'?'她在休息。':'';
 }
 async function ecoAction(action,extra){
+  if (window.__ecoBusy) return;
+  window.__ecoBusy = true;
   const body=Object.assign({action},extra||{});
   try{
     const r=await fetch(API+'/api/life/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -449,6 +451,7 @@ async function ecoAction(action,extra){
     $('eco-status').textContent=msg;
     await loadEconomy();
   }catch(e){$('eco-status').textContent='没成：'+e.message}
+  finally{window.__ecoBusy=false}
 }
 function bindEconomy(){
   const b=(id,fn)=>{const el=$(id);if(el)el.onclick=fn};
@@ -470,7 +473,7 @@ async function load(){
     api('/api/life-state',{})
   ]);
   const [state,daily,obs,cont,health,memory,pub,reactions,life]=raw.map((v,i)=>v||{__unknown:true,i});
-  if(raw.some(v=>v===null))$('tool-status').textContent='部分数据读取失败，显示为未知。';
+  if(raw.some(v=>v&&v.__unknown))$('tool-status').textContent='部分数据读取失败，显示为未知。';
   $('life-grid').innerHTML=
     lifeCard('身体感受',life.health)+lifeCard('饥饿',life.hunger)+lifeCard('在忙吗',life.busy)+lifeCard('位置',life.location)+
     lifeCard('困倦',life.sleep_feel)+    lifeCard('精力',{text:state.energy<30?'有点撑不住':state.energy<60?'还算够用':'精神还行',special:state.energy<30})+

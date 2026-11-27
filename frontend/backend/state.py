@@ -30,6 +30,7 @@ DEFAULT_STATE = {
     'work': None,         # {scene, start, end, rate} 打工中
     'sleep_start': 23,    # 作息开始小时
     'sleep_end': 8,       # 作息结束小时
+    'sleep_debt': 0.0,    # 睡眠债（小时），不足 6h 的短睡累积
     'inventory': [],      # [{id, name, qty}] 背包
 }
 
@@ -118,7 +119,8 @@ def decay(state: dict[str, Any]) -> dict[str, Any]:
         state['sleep_state'] = 'asleep'
         state['energy'] = 100.0
         state['fatigue'] = 0.0
-        state['last_sleep'] = now
+        # last_sleep 记真正的入睡时刻（离线起点），否则 wake_up 会算出 0 小时
+        state['last_sleep'] = now - hours * 3600
     elif state.get('sleep_state') == 'asleep' and hours < 0.1:
         state['sleep_state'] = 'awake'
     return state
@@ -269,7 +271,9 @@ def settle_work(state: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(work, dict):
         return {'ok': False, 'error': '没有在忙'}
     now = time.time()
-    hours = max(0.0, (now - _num(work.get('start'))) / 3600)
+    # 只按计划时长计费：提前收工少拿，到点后不无限累积（防止挂机刷钱）
+    end = _num(work.get('end')) or now
+    hours = max(0.0, (min(now, end) - _num(work.get('start'))) / 3600)
     earned = round(hours * _num(work.get('rate')), 2)
     state['money'] = round(_num(state.get('money')) + earned, 2)
     state['work'] = None
@@ -291,13 +295,18 @@ def wake_up(state: dict[str, Any]) -> dict[str, Any]:
     if state.get('sleep_state') != 'asleep':
         return {'ok': False, 'error': '没在睡觉'}
     hours = max(0.0, (time.time() - _num(state.get('last_sleep'))) / 3600)
+    debt = _num(state.get('sleep_debt'))
     if hours >= 6:
+        # 睡够先还债，再补精力
+        repaid = min(debt, hours - 6)
+        state['sleep_debt'] = round(max(0.0, debt - repaid), 3)
         state['energy'] = min(100.0, _num(state.get('energy')) + 30.0)
     else:
+        state['sleep_debt'] = round(debt + max(0.0, 6 - hours), 3)
         state['energy'] = max(0.0, _num(state.get('energy')) - 5.0)
     state['sleep_state'] = 'awake'
     save(state)
-    return {'ok': True, 'hours': round(hours, 2)}
+    return {'ok': True, 'hours': round(hours, 2), 'debt': state['sleep_debt']}
 
 
 def buy(state: dict[str, Any], item: str) -> dict[str, Any]:
@@ -307,10 +316,11 @@ def buy(state: dict[str, Any], item: str) -> dict[str, Any]:
     if _num(state.get('money')) < it['price']:
         return {'ok': False, 'error': '钱不够'}
     state['money'] = round(_num(state.get('money')) - it['price'], 2)
-    inv = list(state.get('inventory') or [])
+    inv = [x for x in (state.get('inventory') or []) if isinstance(x, dict)]
     found = next((x for x in inv if x.get('id') == item), None)
     if found:
-        found['qty'] = int(found.get('qty', 0)) + 1
+        try: found['qty'] = int(found.get('qty', 0)) + 1
+        except (TypeError, ValueError): found['qty'] = 1
     else:
         inv.append({'id': item, 'name': it['name'], 'qty': 1})
     state['inventory'] = inv

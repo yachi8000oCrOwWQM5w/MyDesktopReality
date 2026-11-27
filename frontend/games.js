@@ -107,6 +107,8 @@
 
   /* ---------- 对局 ---------- */
   function startGame() {
+    // 从 tab 直接切游戏时也要清掉上一局的 AI 定时器，否则旧 action 会喂给新游戏
+    clearTimeout(aiTimer); aiTimer = null;
     const key = $('sel-game').value;
     const mod = R && R[key];
     if (!mod) { $('lobby-status').textContent = '规则引擎未加载（games-rules.js 缺失？）'; return; }
@@ -161,19 +163,21 @@
   // 让角色自己决定要不要就刚才这一步说句话（不写记忆、不进正式聊天记录）
   async function maybeTalk(who, events) {
     if (!allowTalk || !who || who === '你' || who.indexOf('临时玩家') === 0 || talkBusy) return;
+    const myGame = game;   // 捕获本局引用：等待期间用户切走就不写进新局
     talkBusy = true;
     try {
       const res = await fetch('http://127.0.0.1:8000/api/game/talk', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ who, game: LABEL[game.key] || '游戏', situation: events.join('；') })
+        body: JSON.stringify({ who, game: LABEL[myGame.key] || '游戏', situation: events.join('；') })
       });
       const d = await res.json();
+      if (game !== myGame) return;  // 已切局/回大厅，丢弃
       if (d.text) {
         addLog(who + '「' + d.text + '」');
         rememberTalk(who + '：' + d.text, 'her');
       }
     } catch (e) {}
-    talkBusy = false;
+    finally { talkBusy = false; }
   }
 
   function apply(action, byWho) {

@@ -40,7 +40,11 @@
   function play(i) {
     if (i < 0 || i >= list.length) return;
     current = i;
-    audio.src = 'file:///' + String(list[i]).replace(/\\/g, '/').replace(/^\/+/, '');
+    // 按段 URI 编码：路径里的 # ? 空格等不会破坏 file URL
+    const p = String(list[i] || '').replace(/\\/g, '/');
+    const unc = p.startsWith('//');
+    audio.src = 'file://' + (unc ? '' : '/') + p.split('/').map((seg, i) =>
+      (unc && i < 2) ? seg : encodeURIComponent(seg)).join('/');
     audio.play().then(publish).catch(() => { publish(); });
     render();
   }

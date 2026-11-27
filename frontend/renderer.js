@@ -154,6 +154,8 @@ function say(message, duration, japanese, holdUntilVoice, image, translations) {
   clearTimeout(bubbleTimer);
   clearInterval(typeTimer);
   bubble.textContent = '';
+  // 每次 say() 都递增，让上一句未返回的配图请求自动作废（防止配图串句）
+  stickerSeq++;
 
   const sizer = document.createElement('span');
   sizer.style.visibility = 'hidden';
@@ -210,7 +212,7 @@ function say(message, duration, japanese, holdUntilVoice, image, translations) {
   // 按情绪自动配图：没有显式图片时，异步取一张按当前心情匹配的图。
   // 概率触发（约 35%），避免每句话都配图太吵；取到后追加到气泡并重新量高度。
   if (!image && autoStickerOn && window.petAPI && window.petAPI.pickSticker && Math.random() < 0.35) {
-    const stamp = ++stickerSeq;
+    const stamp = stickerSeq;
     window.petAPI.pickSticker(currentMood).then((pick) => {
       if (!pick || !pick.data || stamp !== stickerSeq || !bubble.classList.contains('show')) return;
       const img = document.createElement('img');

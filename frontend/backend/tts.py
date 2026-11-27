@@ -341,15 +341,21 @@ def upload_voice(cfg: dict[str, Any], audio_bytes: bytes, filename: str,
     boundary = '----PetTTSBoundary' + str(abs(hash(audio_bytes)))
     model = str(cfg.get('model', '') or 'FunAudioLLM/CosyVoice2-0.5B')
 
+    def _clean_header(v: str) -> str:
+        # 防 multipart 头注入：CRLF/引号只能出现在 header 的 name/filename 里才危险
+        return str(v or '').replace('\r', '').replace('\n', ' ').replace('"', '').strip()
+
     def field(name: str, value: str) -> bytes:
-        return (f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n').encode('utf-8')
+        # value 在 body 里，允许换行（参考音频原文可能多行）
+        return (f'--{boundary}\r\nContent-Disposition: form-data; name="{_clean_header(name)}"\r\n\r\n'
+                + str(value) + '\r\n').encode('utf-8')
 
     parts: list[bytes] = [
         field('model', model),
         field('customName', custom_name or 'kanade'),
         field('text', text.strip()),
     ]
-    safe_name = (filename or 'reference.mp3').split('/')[-1].split('\\')[-1]
+    safe_name = _clean_header((filename or 'reference.mp3').split('/')[-1].split('\\')[-1])[:120]
     parts.append(
         (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{safe_name}"\r\n'
          'Content-Type: audio/mpeg\r\n\r\n').encode('utf-8')

@@ -1251,7 +1251,12 @@ ipcMain.on('plugins:before-chat', (event, text) => {
   event.returnValue = e.cancel ? { cancel: true, reply: e.reply, ja: e.ja, mood: e.mood, action: e.action, text: e.text } : { cancel: false, text: e.text };
 });
 
-ipcMain.handle('plugins:invoke', (_event, channel, payload) => {
+ipcMain.handle('plugins:invoke', (event, channel, payload) => {
+  // 只允许插件窗口调用：其 URL 指向 plugins 目录下的 HTML（其它面板都是 resources/app/*.html）
+  let url = '';
+  try { url = decodeURIComponent(event.sender.getURL()); } catch (e) {}
+  const inPlugins = /[\\/]plugins[\\/][^\\/]+[\\/][^\\/]+\.html/.test(url);
+  if (!inPlugins) return { ok: false, error: '仅插件窗口可调用' };
   // 插件窗口调用主脚本：转发给对应插件注册的 handler
   const key = String(channel || '');
   const fn = pluginHost && pluginHost._ipcHandlers.get(key);
@@ -1270,7 +1275,9 @@ ipcMain.on('get-outfit', (event) => {
 ipcMain.handle('get-character', () => winState.character);
 
 // 用户反馈 P0-1：给插件用的角色切换通道（api.characters.switch）
-ipcMain.handle('characters:switch', (_event, id) => {
+ipcMain.handle('characters:switch', (event, id) => {
+  // 只允许可信窗口（主窗口/设置/角色管理）调用；插件主进程内部直接调 applyCharacter，不走此 IPC
+  if (!fromTrusted(event) && !fromCharManager(event)) return { ok: false, error: '无权调用' };
   const safeId = sanitizeCharacterId(id);
   if (!safeId) return { ok: false, error: '角色不存在：' + id };
   applyCharacter(safeId);
@@ -1364,6 +1371,15 @@ function applyCharacter(id) {
 }
 
 ipcMain.on('set-character', (event, id) => { if (fromTrusted(event)) applyCharacter(id); });
+// 渲染层切后端角色：走 IPC + 来源校验，不让任意面板直接 fetch /api/role/set
+ipcMain.on('set-backend-role', (event, id) => {
+  if (!fromTrusted(event)) return;
+  const safe = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+  if (!safe) return;
+  http.request({ hostname: '127.0.0.1', port: 8000, path: '/api/role/set', method: 'POST',
+    headers: { 'Content-Type': 'application/json' } }, () => {})
+    .on('error', () => {}).end(JSON.stringify({ id: safe }));
+});
 
 ipcMain.on('reminders-sync', (_event, items) => {
   // F-P2-5: 只接受数组，截断到 100 条并逐项白名单字段，防止 state 文件被任意数据撑大
