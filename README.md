@@ -1,6 +1,22 @@
-# 桌宠（从零自研骨架）
+# NightCord#5 · Live2D 桌宠
 
 完整策划与阶段划分见 [PRODUCT_PLAN.md](PRODUCT_PLAN.md)；记忆/日程/总结架构见 [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md)；生活/主动/表达架构见 [COMPANION_ARCHITECTURE.md](COMPANION_ARCHITECTURE.md)。
+
+## 仓库内容 / 素材获取
+
+本仓库只收**源码与文档**。以下内容因体积与版权原因**不在仓库里**，请从 Releases 页下载或自行准备：
+
+| 内容 | 获取方式 |
+|---|---|
+| Live2D 模型（`frontend/assets/model/`） | Releases 下载，或自行导入你有授权的 Cubism 4 模型 |
+| 参考音频（`frontend/assets/voice/`） | Releases 下载；仅用于克隆音色，不含密钥 |
+| Python 运行时（`frontend/runtime/`） | 从 Releases 的便携包获取，或按 `backend/requirements.txt` 自行安装 |
+| 打包好的程序 | Releases 页的 zip |
+
+配置文件 `config.json` 含 API 密钥，**不会进仓库**；仓库里只有 `config.example.json` 模板。
+角色音色 ID 绑定个人账号，不能直接分享；`NightCord5-角色音色材料包.zip` 提供的是可自行克隆的参考音频与原文。
+
+> 版权说明：角色形象与声音素材归各自权利人所有，本项目仅作个人桌宠用途。
 
 自用、高度定制的 Live2D 桌宠。当前阶段：**云 API 先跑通，热键说话，截图按需触发，Live2D 先用占位**。
 
