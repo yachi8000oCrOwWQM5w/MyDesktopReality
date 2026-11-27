@@ -568,7 +568,8 @@ const PANEL_MIN_SIZE = {
   'chatlog.html':       [900, 720],
   'plugin-manager.html':[880, 720],
   'group.html':         [1080, 780],
-  'games.html':         [900, 760]
+  'games.html':         [900, 760],
+  'player.html':        [820, 680]
 };
 
 function openPanel(file, title, width, height) {
@@ -606,7 +607,9 @@ function openPanel(file, title, width, height) {
     webPreferences: {
       contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname,
-        file === 'games.html' ? 'games-preload.js' : 'preload.js')
+        file === 'games.html' ? 'games-preload.js'
+        : file === 'player.html' ? 'player-preload.js'
+        : 'preload.js')
     }
   });
   panelWindows.set(file, window);
@@ -839,6 +842,7 @@ function buildTrayMenu() {
     { label: '陪伴面板（她的状态 · 日记 · 梦）…', click: () => openPanel('companion.html', '陪伴面板', 520, 760) },
     { label: '她的记忆与资料库…', click: () => openPanel('memory.html', '记忆面板', 560, 640) },
     { label: '小游戏…（五子棋 / 斗地主 / 飞行棋 / UNO）', click: () => openPanel('games.html', '小游戏', 900, 760) },
+    { label: '音乐播放器…（本地音乐）', click: () => openPanel('player.html', '音乐播放器', 820, 680) },
     // 所有创作工具收敛到一个子菜单，不再和角色绑定、也不再散在顶层重复出现
     { label: '创作工具箱', submenu: [
       { label: '电子琴…（写谱 / 弹奏 / 导出）', click: () => synthHostRef && synthHostRef.open() },
@@ -1455,6 +1459,51 @@ ipcMain.on('games-record-win', (_e, game, names) => {
   } catch (e) {}
 });
 ipcMain.on('open-games', () => openPanel('games.html', '小游戏', 900, 760));
+ipcMain.on('open-player', () => openPanel('player.html', '音乐播放器', 820, 680));
+
+// 音乐播放器：本地文件选择 + 官方网页跳转 + 播放状态同步
+const MUSIC_SITES = {
+  netease: 'https://music.163.com/', qq: 'https://y.qq.com/',
+  kugou: 'https://www.kugou.com/', spotify: 'https://open.spotify.com/'
+};
+const PLAYER_LIST = path.join(DATA_ROOT, 'player-list.json');
+ipcMain.handle('player:pick', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: '选择本地音乐', properties: ['openFile', 'multiSelections'],
+    filters: [{ name: '音频文件', extensions: ['mp3', 'flac', 'wav', 'm4a', 'aac', 'ogg', 'opus'] }]
+  });
+  if (canceled || !filePaths) return [];
+  return filePaths.filter((f) => fs.existsSync(f) && fs.statSync(f).isFile()).slice(0, 100);
+});
+ipcMain.on('player:open-site', (_e, site) => {
+  const url = MUSIC_SITES[String(site || '')];
+  if (url) shell.openExternal(url).catch(() => {});
+});
+let playerNow = null;   // {song, playing}
+ipcMain.on('player:state', (_e, state) => {
+  const wasPlaying = !!(playerNow && playerNow.playing);
+  playerNow = { song: String((state && state.song) || ''), playing: !!((state && state.playing)) };
+  // 广播给所有面板，谁需要谁知道（主桌宠聊天时会读）
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send('player-state-now', playerNow);
+  }
+  if (wasPlaying !== playerNow.playing && win && !win.isDestroyed()) {
+    win.webContents.send('player-playing', playerNow.playing);
+  }
+});
+ipcMain.on('player:save-list', (_e, list) => {
+  try { fs.writeFileSync(PLAYER_LIST, JSON.stringify(Array.isArray(list) ? list.slice(0, 100) : [], null, 2), 'utf-8'); } catch (err) {}
+});
+ipcMain.handle('player:list', () => {
+  try { return JSON.parse(fs.readFileSync(PLAYER_LIST, 'utf-8')) || []; } catch (e) { return []; }
+});
+ipcMain.on('player:control', (_e, action) => {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed() && w.webContents.getURL().includes('player.html')) {
+      w.webContents.send('player:control', String(action || ''));
+    }
+  }
+});
 
 // 按情绪自动配图：从自带 sticker-pack 里按 mood 选一张，返回 data URL。
 // 图片只从程序自带/用户插件目录读，扩展名与大小白名单，防止任意文件读取。

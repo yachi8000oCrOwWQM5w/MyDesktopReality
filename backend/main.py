@@ -2389,6 +2389,38 @@ def get_state() -> Any:
     return companion_state.decay(copy.deepcopy(companion_state.load()))
 
 
+@app.get("/api/life/economy")
+def life_economy() -> Any:
+    """生活经济快照：内部数值 + 体感文案，界面自行选择显示。"""
+    return companion_state.life_snapshot(companion_state.load())
+
+
+@app.post("/api/life/action")
+def life_action(payload: dict[str, Any]) -> Any:
+    """生活操作：打工 / 结算 / 睡觉 / 起床 / 买东西。"""
+    action = str(payload.get('action', '') or '')
+    st = companion_state.load()
+    import time as _time
+    # 到点的打工先自动结算
+    if st.get('work') and _time.time() >= float(st['work'].get('end', 0)):
+        companion_state.settle_work(st)
+    if action == 'work':
+        result = companion_state.start_work(st, str(payload.get('scene', 'class')))
+    elif action == 'settle':
+        result = companion_state.settle_work(st)
+    elif action == 'sleep':
+        result = companion_state.start_sleep(st)
+    elif action == 'wake':
+        result = companion_state.wake_up(st)
+    elif action == 'buy':
+        result = companion_state.buy(st, str(payload.get('item', '')))
+    else:
+        return JSONResponse(status_code=400, content={"error": "未知操作"})
+    if not result.get('ok'):
+        return JSONResponse(status_code=400, content=result)
+    return {"ok": True, "result": result, "snapshot": companion_state.life_snapshot(st)}
+
+
 @app.post("/api/memory/summarize")
 def memory_summarize_now() -> Any:
     try:

@@ -20,7 +20,7 @@ DAILY_PATH = RolePath('daily.json')
 # 日志会进入后端进程日志（启动器 stderr），不再让失败完全无声。
 _LOG = logging.getLogger('daily')
 
-PERSONA_SEED = '''你在生成 Live2D 桌宠"宵崎奏"今天的安排。奏是《Project SEKAI》25时、Nightcord见。的作曲担当，网名K，深夜和朋友们一起做音乐。性格安静、含蓄、有责任感，喜欢作曲、听歌、整理乐谱，偶尔犯困。
+PERSONA_SEED = '''你在生成一位 Live2D 桌宠今天的安排。她是深夜和朋友们一起做音乐的作曲担当，性格安静、含蓄、有责任感，喜欢作曲、听歌、整理乐谱，偶尔犯困。
 今天她在你电脑桌面上陪你。安排要符合她的生活，也要有真实的生活质感：醒来的小动作、喝水、整理桌面、打开工程、旋律卡住、停下来听歌、翻谱子、给朋友发一句消息、深夜通信。不要上学放学（她是通信制高中）。不要每项都写"作曲"，每一项都要有具体的小动作和她自己的感受。
 
 只输出 JSON，不要其他文字：
@@ -173,9 +173,24 @@ def _seed_for_role(now: str, history: str, role_id: str) -> str:
     base = PERSONA_SEED
     name, persona_brief = _role_brief(role_id)
     if persona_brief:
-        # 用人设原文替换写死的奏描述，保留后面的写作格式要求
+        # 用人设原文替换写死的默认描述，保留后面的写作格式要求
         tail = '今天她在你电脑桌面上陪你' + base.split('今天她在你电脑桌面上陪你', 1)[1]
         base = f'你在生成 Live2D 桌宠"{name}"今天的安排。她的人设如下：\n{persona_brief}\n\n' + tail
+    # 生活状态联动：打工/休息/精力会改变今天能安排什么（只给语气提示，不报数字）
+    try:
+        import state as _state
+        eco = _state.life_snapshot(_state.load())
+        hints = []
+        if eco.get('work'):
+            hints.append('她这会儿在外面忙' + str(eco['work'].get('name') or '') + '，今天别安排太满')
+        if eco.get('sleep_state') == 'asleep':
+            hints.append('她正在休息，安排里留点安静的事')
+        if eco.get('energy') is not None and eco['energy'] < 30:
+            hints.append('她精力不太够，今天适合慢一点')
+        if hints:
+            base += '\n\n【今天她的实际状态】' + '；'.join(hints) + '。'
+    except Exception:
+        pass
     return base.replace('{now}', now).replace('{history}', history or '')
 
 

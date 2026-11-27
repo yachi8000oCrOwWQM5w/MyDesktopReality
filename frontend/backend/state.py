@@ -25,6 +25,12 @@ DEFAULT_STATE = {
     'valence': 0.0,       # 情绪正负，半衰期 3h
     'arousal': 0.0,       # 激动程度，半衰期 2h
     'open_loop': 0.0,     # 欠着没还的话，半衰期 12h
+    # ---- 生活经济（内部数值；界面只显示体感文案，不露数字）----
+    'money': 50.0,        # 她的钱包
+    'work': None,         # {scene, start, end, rate} 打工中
+    'sleep_start': 23,    # 作息开始小时
+    'sleep_end': 8,       # 作息结束小时
+    'inventory': [],      # [{id, name, qty}] 背包
 }
 
 # 原包 BANDS：疏远/别扭/平常/亲近/依赖
@@ -198,3 +204,115 @@ def hint(state: dict[str, Any]) -> str:
     if state['open_loop'] > 30:
         parts.append('她心里还惦记着之前没说完的话')
     return '【她的状态和你们的关系（这是她自己的感受，不要告诉对方，也不要报数字）：' + '；'.join(parts) + '。】'
+
+
+# ---------- 生活经济：打工 / 睡觉 / 商店 / 背包 ----------
+# 所有操作只改数值，措辞由陪伴面板/提示词转成体感文案，不对外报数字。
+
+WORK_SCENES = {
+    'class':   {'name': '教室上课', 'hours': [9, 17], 'rate': 6.0, 'cost': 0.0},
+    'show':    {'name': '演出',     'hours': [0, 24], 'rate': 18.0, 'cost': 30.0},
+    'cafe':    {'name': '咖啡厅兼职', 'hours': [8, 22], 'rate': 8.0, 'cost': 0.0},
+}
+SHOP_ITEMS = {
+    'medicine': {'name': '感冒药', 'price': 12.0},
+    'snack':    {'name': '小点心', 'price': 8.0},
+    'tea':      {'name': '热茶',   'price': 6.0},
+    'gift':     {'name': '小礼物', 'price': 20.0},
+}
+
+
+def life_snapshot(state: dict[str, Any]) -> dict[str, Any]:
+    """对外只读快照：数值 + 体感文案，界面自行选择显示哪个。"""
+    state = decay(state)
+    energy = _num(state.get('energy'))
+    work = state.get('work')
+    return {
+        'energy': energy, 'fatigue': _num(state.get('fatigue')),
+        'money': round(_num(state.get('money')), 2),
+        'sleep_state': state.get('sleep_state', 'awake'),
+        'work': dict(work) if isinstance(work, dict) else None,
+        'sleep_start': int(state.get('sleep_start', 23)),
+        'sleep_end': int(state.get('sleep_end', 8)),
+        'inventory': list(state.get('inventory') or []),
+        'energy_text': '精神还行' if energy >= 60 else '还算够用' if energy >= 30 else '有点撑不住',
+    }
+
+
+def start_work(state: dict[str, Any], scene: str) -> dict[str, Any]:
+    now = time.time()
+    sc = WORK_SCENES.get(str(scene))
+    if not sc:
+        return {'ok': False, 'error': '没有这个场景'}
+    if state.get('work'):
+        return {'ok': False, 'error': '已经在忙了'}
+    if state.get('sleep_state') == 'asleep':
+        return {'ok': False, 'error': '还在休息'}
+    if _num(state.get('energy')) < 20:
+        return {'ok': False, 'error': '精力不够，先歇会儿'}
+    h = time.localtime(now).tm_hour
+    if not (sc['hours'][0] <= h < sc['hours'][1]):
+        return {'ok': False, 'error': '这个时间不开放'}
+    money = _num(state.get('money'))
+    if money < sc['cost']:
+        return {'ok': False, 'error': '启动资金不够'}
+    state['money'] = money - sc['cost']
+    state['energy'] = max(0.0, _num(state.get('energy')) - 8.0)
+    state['work'] = {'scene': scene, 'name': sc['name'], 'start': now,
+                     'end': now + 3600, 'rate': sc['rate']}
+    save(state)
+    return {'ok': True, 'name': sc['name']}
+
+
+def settle_work(state: dict[str, Any]) -> dict[str, Any]:
+    work = state.get('work')
+    if not isinstance(work, dict):
+        return {'ok': False, 'error': '没有在忙'}
+    now = time.time()
+    hours = max(0.0, (now - _num(work.get('start'))) / 3600)
+    earned = round(hours * _num(work.get('rate')), 2)
+    state['money'] = round(_num(state.get('money')) + earned, 2)
+    state['work'] = None
+    save(state)
+    return {'ok': True, 'earned': earned, 'hours': round(hours, 2)}
+
+
+def start_sleep(state: dict[str, Any]) -> dict[str, Any]:
+    if state.get('sleep_state') == 'asleep':
+        return {'ok': False, 'error': '已经睡着了'}
+    state['sleep_state'] = 'asleep'
+    state['last_sleep'] = time.time()
+    state['work'] = None
+    save(state)
+    return {'ok': True}
+
+
+def wake_up(state: dict[str, Any]) -> dict[str, Any]:
+    if state.get('sleep_state') != 'asleep':
+        return {'ok': False, 'error': '没在睡觉'}
+    hours = max(0.0, (time.time() - _num(state.get('last_sleep'))) / 3600)
+    if hours >= 6:
+        state['energy'] = min(100.0, _num(state.get('energy')) + 30.0)
+    else:
+        state['energy'] = max(0.0, _num(state.get('energy')) - 5.0)
+    state['sleep_state'] = 'awake'
+    save(state)
+    return {'ok': True, 'hours': round(hours, 2)}
+
+
+def buy(state: dict[str, Any], item: str) -> dict[str, Any]:
+    it = SHOP_ITEMS.get(str(item))
+    if not it:
+        return {'ok': False, 'error': '没有这件商品'}
+    if _num(state.get('money')) < it['price']:
+        return {'ok': False, 'error': '钱不够'}
+    state['money'] = round(_num(state.get('money')) - it['price'], 2)
+    inv = list(state.get('inventory') or [])
+    found = next((x for x in inv if x.get('id') == item), None)
+    if found:
+        found['qty'] = int(found.get('qty', 0)) + 1
+    else:
+        inv.append({'id': item, 'name': it['name'], 'qty': 1})
+    state['inventory'] = inv
+    save(state)
+    return {'ok': True, 'name': it['name']}

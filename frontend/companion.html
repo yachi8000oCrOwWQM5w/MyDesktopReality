@@ -179,6 +179,20 @@ main{padding:16px 22px 42px}
         <div class="life-note" id="life-note">这是角色自己的主观体感，不是诊断，也不是你身体的数据。 <button type="button" id="btn-open-observation" style="padding:2px 8px;font-size:11px">查看完整观察面板 →</button></div>
       </section>
       <section class="panel">
+        <div class="panel-head"><h2>生活</h2><span class="sub">打工 · 休息 · 买点东西</span></div>
+        <div class="life-grid" id="eco-grid"></div>
+        <div class="tools" style="margin-top:10px">
+          <select id="eco-scene"><option value="class">教室上课</option><option value="cafe">咖啡厅兼职</option><option value="show">演出</option></select>
+          <button id="eco-work" type="button">去打工</button>
+          <button id="eco-settle" type="button">收工</button>
+          <button id="eco-sleep" type="button">休息</button>
+          <button id="eco-wake" type="button">叫醒</button>
+          <select id="eco-item"><option value="tea">热茶 · 6</option><option value="snack">小点心 · 8</option><option value="medicine">感冒药 · 12</option><option value="gift">小礼物 · 20</option></select>
+          <button id="eco-buy" type="button">买</button>
+        </div>
+        <div class="tool-status" id="eco-status"></div>
+      </section>
+      <section class="panel">
         <div class="panel-head"><h2>今日概览</h2><span class="sub" id="today-date"></span></div>
         <div class="mini-grid" id="today-grid"></div>
       </section>
@@ -410,6 +424,40 @@ function continuityHtml(cont){const rows=[];if(cont.unfinished)rows.push('<div c
   rows.push('<div class="list-item"><div class="meta">慢变基调</div><div class="text">'+esc(toneLabel(cont.tone))+'</div></div>');
   rows.push('<div class="list-item"><div class="meta">主动开口</div><div class="text">'+(cont.initiative_ok===false?'今天已停':'仍然可用')+'</div></div>');
   return rows.join('')}
+/* ---------- 生活经济：数值藏在内部，面板只显示体感文案 ---------- */
+async function loadEconomy(){
+  const st=await api('/api/life/economy',{});
+  const box=$('eco-grid');if(!box)return;
+  const working=st.work&&st.work.name?st.work.name:'空闲';
+  const inv=(st.inventory||[]).filter(x=>x.qty>0).map(x=>x.name+'×'+x.qty).join('、')||'空的';
+  box.innerHTML=lifeCard('精力',{text:st.energy_text||'精神还行',special:st.energy<30})
+    +lifeCard('在忙吗',{text:working,special:!!st.work})
+    +lifeCard('手头',{text:st.money>=30?'还宽裕':st.money>=10?'够用':'有点紧',special:st.money<10})
+    +lifeCard('背包',{text:inv,special:false});
+  $('eco-status').textContent=st.sleep_state==='asleep'?'她在休息。':'';
+}
+async function ecoAction(action,extra){
+  const body=Object.assign({action},extra||{});
+  try{
+    const r=await fetch(API+'/api/life/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d=await r.json();
+    if(!r.ok||d.error)throw new Error(d.error||'操作失败');
+    const res=d.result||{};
+    let msg={'work':'她去'+String(res.name||'')+'了。','settle':'收工了，赚了 '+Number(res.earned||0).toFixed(1)+'。',
+      'sleep':'她去休息了。','wake':'叫醒她了，睡了 '+Number(res.hours||0).toFixed(1)+' 小时。',
+      'buy':'买了'+String(res.name||'')+'。'}[action]||'好了。';
+    $('eco-status').textContent=msg;
+    await loadEconomy();
+  }catch(e){$('eco-status').textContent='没成：'+e.message}
+}
+function bindEconomy(){
+  const b=(id,fn)=>{const el=$(id);if(el)el.onclick=fn};
+  b('eco-work',()=>ecoAction('work',{scene:$('eco-scene').value}));
+  b('eco-settle',()=>ecoAction('settle'));
+  b('eco-sleep',()=>ecoAction('sleep'));
+  b('eco-wake',()=>ecoAction('wake'));
+  b('eco-buy',()=>ecoAction('buy',{item:$('eco-item').value}));
+}
 async function load(){
   // 首次打开/切角色后数据可能还没就绪（如 /api/daily 懒生成要几秒），
   // 过去直接渲染空对象→满屏空白，用户以为面板坏了。显示读取中，稍后自动重拉。
@@ -428,6 +476,7 @@ async function load(){
     lifeCard('困倦',life.sleep_feel)+    lifeCard('精力',{text:state.energy<30?'有点撑不住':state.energy<60?'还算够用':'精神还行',special:state.energy<30})+
     lifeCard('疲倦',{text:state.fatigue>70?'有点累了':state.fatigue>40?'稍微有点乏':'还好',special:state.fatigue>70})+
     lifeCard('睡眠',{text:state.sleep_state==='asleep'?'睡梦里':state.sleep_state==='drowsy'?'有点困':'醒着',special:state.sleep_state!=='awake'});
+  loadEconomy();
   const items=(daily.items||[]).slice().sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
   const nm=nowMinute();
   const current=currentItemOf(items,nm); // F-P1-12
@@ -548,6 +597,7 @@ document.querySelectorAll('.tabs button').forEach(btn=>{
   };
 });
 $('btn-refresh-top').onclick=load;
+bindEconomy();
 $('btn-open-observation').onclick=()=>{
   const tab=document.querySelector('.tabs button[data-view="view-observation"]');
   if(tab)tab.click();

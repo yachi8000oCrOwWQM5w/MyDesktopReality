@@ -142,6 +142,7 @@ if (window.petAPI && window.petAPI.onBubblePos) {
 let currentMood = 'calm';
 let stickerSeq = 0;       // 配图请求代号，防止上一句的图串到这一句
 let autoStickerOn = true;
+let nowPlaying = null;    // 正在听的歌（音乐播放器广播）
 try { autoStickerOn = localStorage.getItem('autoSticker') !== '0'; } catch (e) {}
 
 function say(message, duration, japanese, holdUntilVoice, image, translations) {
@@ -1314,8 +1315,27 @@ async function sendChat(text) {
     if (!pendingImg) say('……', 60000);
     try {
     let chatText = text;
+    // 正在听的歌带进上下文，让她的回复能接上音乐话题
+    if (nowPlaying && nowPlaying.playing && nowPlaying.song) {
+      chatText = '（现在在听：' + nowPlaying.song + '）' + chatText;
+    }
     // 插件抢答：chat:before 事件里 cancel=true 时由插件直接回答，不走后端
     try {
+      // 音乐播放指令：由播放器处理，她直接代答，不走大模型
+      if (window.petAPI && window.petAPI.openPlayer) {
+        const m = /(暂停|停止|别放了|关掉音乐|静音|继续|接着放|下一首|切歌|换一首|上一首|打开音乐|音乐播放器)/.exec(chatText);
+        if (m && !/\b(点歌|播放|放首|来首)\b/.test(chatText)) {
+          const act = /暂停|停止|别放了|关掉音乐|静音/.test(chatText) ? 'pause'
+            : /继续|接着放/.test(chatText) ? 'resume'
+            : /下一首|切歌|换一首/.test(chatText) ? 'next'
+            : /上一首/.test(chatText) ? 'prev' : 'open';
+          if (act === 'open') window.petAPI.openPlayer();
+          else window.petAPI.sendPlayerControl && window.petAPI.sendPlayerControl(act);
+          const ans = { pause: '好，先停一下。', resume: '继续放。', next: '换下一首。', prev: '回到上一首。', open: '音乐播放器打开了。' }[act];
+          say(ans, 3000, '', false);
+          return;
+        }
+      }
       if (window.petAPI && window.petAPI.pluginBeforeChat) {
         const intercepted = window.petAPI.pluginBeforeChat(chatText);
         if (intercepted && intercepted.cancel) {
@@ -2194,6 +2214,9 @@ petCanvas.addEventListener('webglcontextrestored', () => {
   // 插件正式台词：写历史已在主进程完成，这里只负责显示气泡 + 播放配音
   if (window.petAPI && window.petAPI.onAutoSticker) {
     window.petAPI.onAutoSticker((on) => { autoStickerOn = !!on; });
+  }
+  if (window.petAPI && window.petAPI.onPlayerState) {
+    window.petAPI.onPlayerState((s) => { nowPlaying = s; });
   }
   if (window.petAPI && window.petAPI.onPluginSayChat) {
     window.petAPI.onPluginSayChat((payload) => {

@@ -173,9 +173,24 @@ def _seed_for_role(now: str, history: str, role_id: str) -> str:
     base = PERSONA_SEED
     name, persona_brief = _role_brief(role_id)
     if persona_brief:
-        # 用人设原文替换写死的奏描述，保留后面的写作格式要求
+        # 用人设原文替换写死的默认描述，保留后面的写作格式要求
         tail = '今天她在你电脑桌面上陪你' + base.split('今天她在你电脑桌面上陪你', 1)[1]
         base = f'你在生成 Live2D 桌宠"{name}"今天的安排。她的人设如下：\n{persona_brief}\n\n' + tail
+    # 生活状态联动：打工/休息/精力会改变今天能安排什么（只给语气提示，不报数字）
+    try:
+        import state as _state
+        eco = _state.life_snapshot(_state.load())
+        hints = []
+        if eco.get('work'):
+            hints.append('她这会儿在外面忙' + str(eco['work'].get('name') or '') + '，今天别安排太满')
+        if eco.get('sleep_state') == 'asleep':
+            hints.append('她正在休息，安排里留点安静的事')
+        if eco.get('energy') is not None and eco['energy'] < 30:
+            hints.append('她精力不太够，今天适合慢一点')
+        if hints:
+            base += '\n\n【今天她的实际状态】' + '；'.join(hints) + '。'
+    except Exception:
+        pass
     return base.replace('{now}', now).replace('{history}', history or '')
 
 

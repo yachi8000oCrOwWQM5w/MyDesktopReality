@@ -29,6 +29,11 @@ contextBridge.exposeInMainWorld('petAPI', {
   openGames: () => {
     ipcRenderer.send('open-games');
   },
+  openPlayer: () => {
+    ipcRenderer.send('open-player');
+  },
+  sendPlayerControl: (action) => ipcRenderer.send('player:control', action),
+  onPlayerState: (cb) => ipcRenderer.on('player-state-now', (_e, s) => cb(s)),
   pickSticker: (mood) => ipcRenderer.invoke('sticker:pick', mood),
   onAutoSticker: (cb) => ipcRenderer.on('auto-sticker', (_e, on) => cb(!!on)),
   openBand: () => {
