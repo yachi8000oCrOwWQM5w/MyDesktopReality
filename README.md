@@ -1,4 +1,8 @@
-# NightCord#5 · Live2D 桌宠
+# MyDesktopReality · 可扩展角色的 Live2D 桌宠引擎
+
+[![repo](https://img.shields.io/badge/github-MyDesktopReality-blue?style=flat-square)](https://github.com/yachi8000oCrOwWQM5w/MyDesktopReality)
+
+一个把"角色"当作**数据**而不是代码的桌面陪伴引擎：对话、记忆、群聊、创作工具、小游戏、生活模拟都是通用能力，换角色只需替换角色包与模型。内置角色是示例数据；你可以导入已有授权的 Cubism 模型，也可以画一个完全属于自己的角色放进来。
 
 完整策划与阶段划分见 [PRODUCT_PLAN.md](PRODUCT_PLAN.md)；记忆/日程/总结架构见 [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md)；生活/主动/表达架构见 [COMPANION_ARCHITECTURE.md](COMPANION_ARCHITECTURE.md)。
 
