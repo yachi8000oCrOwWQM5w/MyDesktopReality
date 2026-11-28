@@ -141,8 +141,30 @@ class PluginHost {
       return true;
     } catch (e) {
       this.warn('启用失败', id, e.message);
-      this._disposeEntry(entry);
+      // M-5: 失败路径与 disable() 同一套清理——activate 可能已注册 ipc handler /
+      // 事件监听 / 定时器，只清 timers/menuItems/disposers 会让残影永久留在
+      // _ipcHandlers 与 _listenerSets 里，仍可被 plugins:invoke 调到。
+      this._teardown(id, entry);
+      this.active.delete(id);
       return false;
+    }
+  }
+
+  // 插件卸载共用清理：停定时器/菜单/窗口/IPC handler/事件监听。
+  // disable() 与 enable() 失败路径都走这里，保证两边行为一致。
+  _teardown(id, entry) {
+    this._disposeEntry(entry);
+    for (const ch of entry.ipc || []) {
+      this._ipcHandlers.delete(ch);
+      try { ipcMain.removeAllListeners('plugin:' + ch); } catch (e) {}
+    }
+    for (const win of entry.windows || []) { try { if (!win.isDestroyed()) win.close(); } catch (e) {} }
+    if (entry.api && entry.api.events) {
+      for (const set of Object.values(this._listenerSets)) {
+        for (const fn of Array.from(set)) {
+          if (fn && fn.__plugin === id) set.delete(fn);
+        }
+      }
     }
   }
 
@@ -151,23 +173,8 @@ class PluginHost {
     if (!entry) return;
     try {
       if (entry.module && typeof entry.module.deactivate === 'function') entry.module.deactivate();
-      for (const fn of entry.disposers) { try { fn(); } catch (e) {} }
     } catch (e) { this.warn('停用出错', id, e.message); }
-    if (entry.api && entry.api.events) {
-      for (const [name, set] of Object.entries(this._listenerSets)) {
-        for (const fn of Array.from(set)) {
-          // 无法反查归属：由 _makeApi 包装时记录，下面用 owner 标记清除
-          if (fn && fn.__plugin === id) set.delete(fn);
-        }
-      }
-    }
-    for (const t of entry.timers) { try { clearTimeout(t); clearInterval(t); } catch (e) {} }
-    for (const mi of entry.menuItems) { try { mi.remove(); } catch (e) {} }
-    for (const win of entry.windows) { try { if (!win.isDestroyed()) win.close(); } catch (e) {} }
-    for (const ch of entry.ipc) {
-      this._ipcHandlers.delete(ch);
-      try { ipcMain.removeAllListeners('plugin:' + ch); } catch (e) {}
-    }
+    this._teardown(id, entry);
     this.unloadRendererScript(id);
     this.active.delete(id);
     this.log('已停用', id);

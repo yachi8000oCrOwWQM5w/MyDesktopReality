@@ -140,8 +140,8 @@
 
   function currentName() {
     if (!game) return '';
-    const i = game.mod.current ? game.mod.current(game.state) : game.state.turn;
-    return game.seats[i] || '';
+    // 四个游戏模块均未导出 current（旧代码的死分支已清理），当前席位统一走 state.turn
+    return game.seats[game.state.turn] || '';
   }
 
   function addLog(text) {
@@ -230,7 +230,7 @@
   function scheduleAI() {
     clearTimeout(aiTimer);
     if (!game || game.over) return;
-    const idx = game.mod.current ? game.mod.current(game.state) : game.state.turn;
+    const idx = game.state.turn;
     const who = game.seats[idx];
     if (!who) return;
     if (who === '你' && !spectate) return; // 非围观时等到玩家操作
@@ -350,7 +350,11 @@
       el.onclick = () => {
         const idx = +el.dataset.i;
         const card = hand[idx];
-        if (card && card.color === 'W' && !spectate && currentName() === '你') {
+        // M-9: 与其它三个游戏一致的回合/旁观校验——围观模式或没轮到你时，
+        // 点 0 号位（人类席）的手牌不得替 AI 出牌
+        if (spectate) return;
+        if (currentName() !== '你') { addLog('还没轮到你。'); return; }
+        if (card && card.color === 'W') {
           showColorPicker(idx);
         } else {
           apply({ type: 'play', card: idx, color: s.topColor || 'R' }, '你');

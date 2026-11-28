@@ -91,6 +91,10 @@ def _init_schema(connection: sqlite3.Connection) -> None:
             at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_timeline_summarized ON timeline(summarized);
+        -- 2026-11-28 第四轮：recall 主查询（visibility+created_at desc limit 100）
+        -- 与 proactive 的日程类查询（kind+visibility+created_at）各配一条覆盖索引。
+        CREATE INDEX IF NOT EXISTS idx_assertions_vis_created ON assertions(visibility, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_assertions_kind_vis ON assertions(kind, visibility, created_at DESC);
         '''
     )
     # 平滑迁移：给老库的 timeline 补情绪/好感/音色列（聊天记录面板要用）
@@ -237,50 +241,72 @@ def query_tokens(query: str) -> list[str]:
 
 def recall(query: str, config: dict[str, Any], top_k: int = 5) -> list[dict[str, Any]]:
     """多路召回 + 重排：关键词粗召回 + 向量召回，合并后 rerank。"""
+    # 2026-11-28 第四轮优化：
+    # - 一条连接跑完 SQL 段（原来 SELECT/归档/FTS 各开一条，每轮 2-3 次建连）；
+    # - 主查询不再带 vector 列——bge-m3 一行向量 JSON 约 20KB，旧行为每轮拉
+    #   100 行约 2MB 全量陪跑；现在配了 embedding api_key 才按候补 id 按需补取；
+    # - 顺带修死权重：原 SELECT 漏了 emotional_weight 列，下方情绪加权恒为
+    #   1.0 从未生效（写库端日记 0.7 / 摘要断言一直有值），现在真正参与打分。
     with connect() as connection:
         rows = connection.execute(
             '''SELECT id, kind, text, importance, salience, decay_class, visibility,
-                      mention_policy, vector, last_mentioned_at, created_at, fingerprint
+                      mention_policy, last_mentioned_at, created_at, fingerprint,
+                      emotional_weight
                FROM assertions WHERE visibility = 'normal' ORDER BY created_at DESC LIMIT 100'''
         ).fetchall()
-    candidates = [dict(row) for row in rows]
-    if not candidates:
-        return []
+        candidates = [dict(row) for row in rows]
+        if not candidates:
+            return []
 
-    # 过期的一次性日程不再召回：文本里写了绝对日期且已过去，就自动归档。
-    # 防止"下周三考试"这类旧安排被反复提起。
-    try:
-        today = datetime.now().date()
-        stale_ids = []
-        for item in candidates:
-            if item.get('kind') != 'schedule':
-                continue
-            m = re.search(r'(20\d{2})-(\d{1,2})-(\d{1,2})', str(item.get('text', '')))
-            if not m:
-                continue
-            try:
-                when = datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).date()
-            except Exception:
-                continue
-            if when < today:
-                stale_ids.append(item['id'])
-        if stale_ids:
-            with connect() as connection:
+        # 过期的一次性日程不再召回：文本里写了绝对日期且已过去，就自动归档。
+        # 防止"下周三考试"这类旧安排被反复提起。
+        try:
+            today = datetime.now().date()
+            stale_ids = []
+            for item in candidates:
+                if item.get('kind') != 'schedule':
+                    continue
+                m = re.search(r'(20\d{2})-(\d{1,2})-(\d{1,2})', str(item.get('text', '')))
+                if not m:
+                    continue
+                try:
+                    when = datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).date()
+                except Exception:
+                    continue
+                if when < today:
+                    stale_ids.append(item['id'])
+            if stale_ids:
                 for sid in stale_ids:
                     connection.execute(
                         "UPDATE assertions SET visibility='archived', salience=0.05 WHERE id = ?", (sid,)
                     )
-            candidates = [item for item in candidates if item['id'] not in stale_ids]
-    except Exception:
-        pass
+                connection.commit()  # 与旧行为一致：归档立即提交，后续出错不回滚
+                candidates = [item for item in candidates if item['id'] not in stale_ids]
+        except Exception:
+            pass
 
-    route = route_of(query)
-    if route == 'low_info':
-        return []
+        route = route_of(query)
+        if route == 'low_info':
+            return []
 
-    # 粗召回：FTS5 + 关键词兜底
-    with connect() as connection:
+        # 粗召回：FTS5 + 关键词兜底
         fts_hits = fts_candidates(query, connection)
+
+        # 向量按需取：只有配了 embedding 的 api_key 才值得查（NEW-B-17 思路前置到 SQL 层）
+        _vmap: dict[str, Any] = {}
+        if config.get('embedding', {}).get('api_key'):
+            try:
+                _ids = [item['id'] for item in candidates]
+                _vmap = {r['id']: r['vector'] for r in connection.execute(
+                    'SELECT id, vector FROM assertions WHERE vector IS NOT NULL AND id IN (%s)'
+                    % ','.join('?' * len(_ids)), _ids).fetchall()}
+            except Exception:
+                _vmap = {}
+        for item in candidates:
+            if item['id'] in _vmap:
+                item['vector'] = _vmap[item['id']]
+
+    # ---- 以下是对候补集的纯内存计算 ----
     fts_ids = {item['id'] for item in fts_hits}
     keyword_hits: list[dict[str, Any]] = []
     for item in candidates:

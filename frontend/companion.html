@@ -553,7 +553,17 @@ async function loadObservation(){
   const facts=(memory&&memory.core_facts)||[],assertions=(memory&&memory.assertions)||[];
   const kinds={};assertions.forEach(a=>kinds[a.kind]=(kinds[a.kind]||0)+1);
   $('obs-memory').innerHTML='<div class="list-item"><div class="meta">稳定事实</div><div class="text">'+facts.length+' 条</div></div>'+Object.keys(kinds).map(k=>'<div class="list-item"><div class="meta">'+esc(KIND[k]||k)+'</div><div class="text">'+kinds[k]+' 条</div></div>').join('');
-  const records=(cal&&cal.records)||[];
+  const allRecords=(cal&&cal.records)||[];
+  // M-1: 翻月真的过滤：start_date/end_date 与当前显示月份相交才展示
+  const y=calMonth.getFullYear(), m=calMonth.getMonth();
+  const mStart=new Date(y,m,1), mEnd=new Date(y,m+1,0,23,59,59);
+  const records=allRecords.filter((r)=>{
+    if(!r.start_date) return true;
+    const s=new Date(String(r.start_date).replace(/\./g,'-')+'T00:00:00');
+    const e=new Date((r.end_date?String(r.end_date):String(r.start_date)).replace(/\./g,'-')+'T23:59:59');
+    if(Number.isNaN(s.getTime())) return true;   // 日期解析不动就别藏，宁可多显示
+    return !(e<mStart||s>mEnd);
+  });
   $('cal-month').textContent=calMonth.getFullYear()+' 年 '+(calMonth.getMonth()+1)+' 月';
   $('cal-list').innerHTML=records.length?records.map(r=>'<div class="list-item"><div class="meta">'+esc(r.kind)+' · '+esc(r.start_date)+(r.end_date?' → '+esc(r.end_date):'')+'</div><div class="text"><b>'+esc(r.title)+'</b></div></div>').join(''):'<div class="empty">还没有日历记录。新增一条试试。</div>';
 }
@@ -608,9 +618,28 @@ load();
 
 // 定时自愈：面板打开期间若某次数据没就绪（首次生成日程/切角色时序），
 // 30 秒内会自动重拉，不必手动点刷新。页面隐藏时暂停，省资源。
-setInterval(() => {
-  if (document.visibilityState === 'visible') load();
-}, 30000);
+// 2026-11-28 第四轮：自愈轮询过去每次都全量打十几个接口；现在先花 1 个
+// 请求拿 /api/state 做指纹（能耗/疲倦/心情等分桶量化），真变了才全量
+// load()。拿不到状态就按旧行为直接全量，保守回退。
+let __liveFp = '';
+// 复查 P2：load() 成功后不回写指纹会让首个 30s 周期必多做一次全量。
+// 首周期拿到 state 先记基线直接返回（面板打开时的 load() 已展示当前状态，
+// pending 的日程另有 __dailyPoll 自愈），之后仅在指纹真变化时全量。
+async function liveCheck(){
+  if (document.visibilityState !== 'visible') return;
+  const s = await api('/api/state', null);
+  if (!s || s.__unknown) { load(); return; }
+  const q = (x, step) => Math.round(Number(x || 0) / step) * step;
+  const fp = [
+    q(s.energy, 5), q(s.fatigue, 5), q(s.mood, 10), s.sleep_state,
+    q(s.affection, 1),
+    s.lingering ? (s.lingering.mood + ':' + q(s.lingering.intensity, 10)) : '',
+    String(s.last_interaction || '').slice(0, 16)
+  ].join('|');
+  if (__liveFp === '') { __liveFp = fp; return; }
+  if (fp !== __liveFp) { __liveFp = fp; load(); }
+}
+setInterval(liveCheck, 30000);
 
 // 切换角色时重拉数据：本面板的数据全走后端 API，而后端按 active_role 分库，
 // 但面板一旦打开就不会自己刷新——过去开着面板切角色会一直显示旧角色的数据。

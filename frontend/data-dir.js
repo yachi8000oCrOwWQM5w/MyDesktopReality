@@ -7,7 +7,11 @@ const path = require('path');
 const POINTER_FILE = path.join(require('electron').app.getPath('userData'), 'data-dir.json');
 
 // 这些是会从旧 userData 搬到新目录的东西
-const MOVABLE = ['config.json', 'data', 'plugins', 'plugins.json', 'plugins.log', 'plugin-data'];
+// S-3: 补齐 character-packs（已装角色包）、scores.json（合成器曲库）、
+// games-wins.json（游戏胜场榜）、player-list.json（播放器列表）、logs（排查日志）。
+// 漏了它们的话切目录后这些东西全部"消失"，用户会当成数据丢了。
+const MOVABLE = ['config.json', 'data', 'plugins', 'plugins.json', 'plugins.log', 'plugin-data',
+  'character-packs', 'scores.json', 'games-wins.json', 'player-list.json', 'logs'];
 
 function configuredDir() {
   try {

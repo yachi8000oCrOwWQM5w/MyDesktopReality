@@ -53,12 +53,9 @@ def _clear_awaiting(role: str) -> None:
     _awaiting_city.pop(role, None)
 
 
-def reset_awaiting(role: str | None = None) -> None:
-    """NEW-B-12: 供角色切换端点显式重置等待状态；role=None 表示清空全部。"""
-    if role is None:
-        _awaiting_city.clear()
-    else:
-        _awaiting_city.pop(role, None)
+# 清理说明（2026-11-28）：原 reset_awaiting() 已删除——
+# NEW-B-12 已把“等待城市名”状态改为按角色 id 隔离（_awaiting_city 字典），
+# 切角色不再需要显式重置，全库无调用方。
 
 
 def is_weather_ask(text: str) -> bool:

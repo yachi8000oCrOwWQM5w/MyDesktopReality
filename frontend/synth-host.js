@@ -54,7 +54,21 @@ function send(ch, v) {
   const targets = [win, ...instrumentWins.values()].filter((w) => w && !w.isDestroyed());
   for (const w of targets) {
     const go = () => { if (!w.isDestroyed()) w.webContents.send(ch, v); };
-    w.webContents.isLoading() ? w.webContents.once('did-finish-load', go) : go();
+    if (w.webContents.isLoading()) {
+      // M-11: 窗口级 pending 队列——loading 期间的多次 send 只挂一个监听，
+      // 依序重放队列后清空，不再重复挂 once 监听导致消息重复/乱序
+      if (!w.__petPending) {
+        w.__petPending = [];
+        w.webContents.once('did-finish-load', () => {
+          const q = w.__petPending || [];
+          w.__petPending = null;
+          for (const [c2, v2] of q) { try { if (!w.isDestroyed()) w.webContents.send(c2, v2); } catch (e) {} }
+        });
+      }
+      w.__petPending.push([ch, v]);
+    } else {
+      go();
+    }
   }
 }
 

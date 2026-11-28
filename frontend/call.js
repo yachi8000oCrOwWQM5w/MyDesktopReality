@@ -14,7 +14,8 @@ const Call = {
   frames: [], pre: [], voiced: 0, silent: 0, startFrames: 0,
   cooldownUntil: 0,
   echo: null, bargeFrames: 0, bargeWin: [], bargeArmAt: 0,
-  carry: null, lastAsk: null,
+  // 清理说明（2026-11-28）：carry / lastAsk 已删除——
+  // carry 恒为 null（"拼接上一段"逻辑从未被赋值），lastAsk 只写不读。
   waitingFile: false, fileIntentAt: 0, fileTimer: null, fileAbort: null, // F-P2-27
   timers: []
 };
@@ -112,6 +113,7 @@ async function openMic() {
     stream.getAudioTracks().forEach((t) => {
       t.onended = () => {
         if (currentCall(myCall, attempt)) {
+          Call.micBroken = true;   // M-10: 只有真正断流才允许点状态条重开麦克风
           setState('error', '麦克风断开了，点这里重试');
           closeMic();
         }
@@ -137,6 +139,7 @@ async function openMic() {
     resetVad();
     Call.calib = 15;
     Call.levels = { max: 0, frames: 0, quietSince: Date.now() };
+    Call.micBroken = false;   // M-10: 麦克风恢复健康
     setState('listening');
     Call.micTimer = setInterval(() => {
       if (currentCall(myCall, attempt)) checkMicLevel();
@@ -349,13 +352,8 @@ async function submitAudio(frames) {
       return;
     }
 
-    let text = data.text;
-    if (Call.carry) {
-      text = Call.carry + '\n' + text;
-      Call.carry = null;
-    }
+    const text = data.text;
     showUserText(text.replace('\n', ' '));
-    Call.lastAsk = text;
 
     // 意图：用户说要拖文件/给你看 → 进入等待文件状态，不调 LLM 追问
     if (wantsFile(text)) {
@@ -433,8 +431,9 @@ async function runTurn(text, myTurn, stale) {
         if (!stale()) return;
       }
     } else if (!japanese) {
-      // 没有日语就不会念：提示原因，避免"正在回复"后无声
-      if (!stale()) setState('error', '这句没生成日语，跳过语音');
+      // M-10: 没有日语只是跳过语音，麦克风一切正常——不再进 error 态，
+      // 否则点状态条会无谓地重开麦克风（重新授权/短暂中断）
+      if (!stale()) setState('listening', '这句没生成日语，跳过语音');
     }
     if (stale()) return;
     Call.cooldownUntil = Date.now() + AFTER_REPLY_MS;
@@ -472,8 +471,6 @@ Call.pttUp = function () {
 Call.start = async function () {
   if (Call.active) return;
   Call.active = true;
-  Call.carry = null;
-  Call.lastAsk = null;
   Call.echo = null;
   Call.callId++;
   Call.turnId++;
@@ -595,5 +592,10 @@ pttButton.addEventListener('mouseup', () => Call.pttUp());
 pttButton.addEventListener('mouseleave', () => { if (Call.ptt) Call.pttUp(); });
 document.getElementById('callEnd').addEventListener('click', Call.end);
 stateLabel.addEventListener('click', () => {
-  if (Call.state === 'error') openMic();
+  // M-10: 仅在麦克风真正断开（track.onended）时点击重开；
+  // 其它 error（HTTP/超时/TTS）只是重置回监听，不动麦克风
+  if (Call.state === 'error') {
+    if (Call.micBroken) openMic();
+    else { resetVad(); setState(Call.muted ? 'muted' : 'listening'); }
+  }
 });

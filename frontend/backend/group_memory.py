@@ -38,6 +38,22 @@ def _path(gid: str | None) -> Path:
     return group_dir(gid) / 'chat.jsonl'
 
 
+# 2026-11-28 第四轮优化（M-2）：单聊每轮 list_groups()+digest() 会把所有群的
+# chat.jsonl 全量 JSON 解析两遍（每群最多 300 行），只为拼一份几百字的摘要；
+# 加 (mtime, size) 键控解析缓存后，文件没变就不再重复解析，stat 一次即命中。
+# 写侧（append/_trim/clear）会改变 mtime/size，缓存自动失效，无需手动满理。
+_ENTRIES_CACHE: dict[str, dict[str, Any]] = {}
+_APPENDS: dict[str, int] = {}
+
+
+def _stat_key(p: Path) -> tuple[float, int] | None:
+    try:
+        st = p.stat()
+        return (st.st_mtime, st.st_size)
+    except OSError:
+        return None
+
+
 def now_text() -> str:
     return datetime.now().strftime('%Y-%m-%dT%H:%M:%S')
 
@@ -66,7 +82,16 @@ def append(gid: str | None, speaker: str, text: str, to: str = 'all') -> None:
 
 
 def _trim(gid: str | None) -> None:
-    """超过上限时保留最近 MAX_LINES 条，避免文件无限增长。"""
+    """超过上限时保留最近 MAX_LINES 条，避免文件无限增长。
+    2026-11-28 第四轮：改成每 50 次追加才全量读写一次（原来每次 append
+    都重读整个文件再重写，高频群聊时是稳定的 IO 放大器）。文件最多临时多出
+    50 行就会被压回 MAX_LINES，读侧无感（recent 只取尾部 limit 条）。"""
+    gid = safe_gid(gid)
+    n = _APPENDS.get(gid, 0) + 1
+    _APPENDS[gid] = n
+    if n < 50:
+        return
+    _APPENDS[gid] = 0
     try:
         p = _path(gid)
         lines = p.read_text(encoding='utf-8').splitlines()
@@ -77,23 +102,31 @@ def _trim(gid: str | None) -> None:
 
 
 def _entries(gid: str | None) -> list[dict[str, Any]]:
+    """读某群全部记录（带 (mtime,size) 键控缓存：文件没变就不重复解析）。"""
+    gid = safe_gid(gid)
+    p = _path(gid)
+    key = _stat_key(p)
+    if key is None:
+        _ENTRIES_CACHE.pop(gid, None)
+        return []
+    hit = _ENTRIES_CACHE.get(gid)
+    if hit and hit.get('key') == key:
+        return hit['items']
+    items: list[dict[str, Any]] = []
     try:
-        p = _path(gid)
-        if not p.exists():
-            return []
-        out = []
         for line in p.read_text(encoding='utf-8').splitlines():
             if not line.strip():
                 continue
             try:
                 item = json.loads(line)
                 if isinstance(item, dict):
-                    out.append(item)
+                    items.append(item)
             except Exception:
                 continue
-        return out
     except Exception:
-        return []
+        pass
+    _ENTRIES_CACHE[gid] = {'key': key, 'items': items}
+    return items
 
 
 def recent(gid: str | None, limit: int = 16, max_chars: int = MAX_CHARS) -> list[dict[str, Any]]:
@@ -164,6 +197,7 @@ def list_groups() -> list[dict[str, Any]]:
 def clear(gid: str | None) -> int:
     p = _path(gid)
     n = len(_entries(gid))
+    _APPENDS.pop(safe_gid(gid), None)
     try:
         if p.exists():
             p.unlink()

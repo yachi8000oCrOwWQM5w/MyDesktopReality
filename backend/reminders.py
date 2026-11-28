@@ -3,10 +3,16 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
-from role_data import RolePath
+from role_data import RolePath, role_path
+
+# 复查 P2-7：reminders.json 是整文件读改写。fastapi 端点跑线程池 + 第四轮起的
+# 后台翻译线程（patch_ja）会与 add/list/remove 并发，交错时整文件覆盖会丢条目。
+# 模块级锁把所有 load-modify-save 串行化；进程内有效，单后端进程够用。
+_LOCK = threading.Lock()
 from typing import Any
 
 PATH = RolePath('reminders.json')
@@ -44,36 +50,65 @@ def save(data: dict[str, Any]) -> None:
 
 
 def add(at: float, say: str, ja: str = '') -> dict[str, Any]:
-    data = load()
-    items = [item for item in data['items'] if item.get('at', 0) > time.time() - 3 * 3600]
-    item = {
-        # B-P2-6: 毫秒时间戳 + 条数在同一毫秒并发会重号，导致 remove 一次删两条
-        'id': uuid.uuid4().hex[:8],
-        'at': float(at),
-        'say': str(say)[:60],
-        'ja': str(ja)[:80]
-    }
-    items.append(item)
-    items.sort(key=lambda x: x.get('at', 0))
-    data['items'] = items[-MAX_ITEMS:]
-    save(data)
-    return item
+    # 复查 P2-7：整文件读改写全部进锁（见文件头说明）
+    with _LOCK:
+        data = load()
+        items = [item for item in data['items'] if item.get('at', 0) > time.time() - 3 * 3600]
+        item = {
+            # B-P2-6: 毫秒时间戳 + 条数在同一毫秒并发会重号，导致 remove 一次删两条
+            'id': uuid.uuid4().hex[:8],
+            'at': float(at),
+            'say': str(say)[:60],
+            'ja': str(ja)[:80]
+        }
+        items.append(item)
+        items.sort(key=lambda x: x.get('at', 0))
+        data['items'] = items[-MAX_ITEMS:]
+        save(data)
+        return item
 
 
 def list_items() -> list[dict[str, Any]]:
-    data = load()
-    now = time.time()
-    fresh = [item for item in data['items'] if item.get('at', 0) > now - 3 * 3600]
-    if len(fresh) != len(data['items']):
-        data['items'] = fresh
-        save(data)
-    return fresh
+    with _LOCK:
+        data = load()
+        now = time.time()
+        fresh = [item for item in data['items'] if item.get('at', 0) > now - 3 * 3600]
+        if len(fresh) != len(data['items']):
+            data['items'] = fresh
+            save(data)
+        return fresh
 
 
 def remove(reminder_id: str) -> None:
-    data = load()
-    data['items'] = [item for item in data['items'] if item.get('id') != reminder_id]
-    save(data)
+    with _LOCK:
+        data = load()
+        data['items'] = [item for item in data['items'] if item.get('id') != reminder_id]
+        save(data)
+
+
+def patch_ja(reminder_id: str, ja: str) -> None:
+    """2026-11-28 第四轮：登记走立即落盘、日语后台补翻的路径后，
+    翻译线程用它把结果补进已登记的条目（触发时 renderer 拿 item.ja 播字幕）。
+    条目已被 remove/过期清理时静默跳过。
+    复查 P2-7：① 进锁，与 add/remove/list 串行；② RolePath 每次读写都解析"当前角色"，
+    翻译期间切角色会把旧角色数据整文件覆盖到新角色文件——这里入口先固定本次操作的
+    物理路径，读写都只走它，杜绝跨角色错写。"""
+    fixed = role_path('reminders.json')
+    with _LOCK:
+        try:
+            data = json.loads(fixed.read_text(encoding='utf-8')) if fixed.exists() else {'items': []}
+        except Exception:
+            return
+        items = data.get('items') if isinstance(data.get('items'), list) else []
+        for item in items:
+            if isinstance(item, dict) and item.get('id') == reminder_id:
+                item['ja'] = str(ja)[:80]
+                try:
+                    fixed.parent.mkdir(parents=True, exist_ok=True)
+                    fixed.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+                except Exception:
+                    pass
+                return
 
 
 def parse_user_reminder(text: str) -> dict[str, Any] | None:

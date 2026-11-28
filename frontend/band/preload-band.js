@@ -19,10 +19,11 @@ contextBridge.exposeInMainWorld('bandAPI', {
   chat: inv('band-chat'),
   say: inv('band-say'),
   skipChat: () => ipcRenderer.send('band-chat-skip'),
-  cancel: (id) => ipcRenderer.send('band-cancel', id),
+  // 清理说明（2026-11-28）：cancel / openMemberSettings 两个暴露面已删除——
+  // band-ui.js 不调用 api.cancel（windowClosed 统一 abort 保底），
+  // team-open-member-settings 主进程无接收方。
   // NEW-M-1: team-open-group 全工程无接收方，改为复用主进程已注册的 open-group
   openGroup: () => ipcRenderer.send('open-group'),
-  openMemberSettings: (id) => ipcRenderer.send('team-open-member-settings', id),
   onTalk: (cb) => ipcRenderer.on('band-talk', (_e, v) => cb(v)),
   onProgress: (cb) => ipcRenderer.on('band-progress', (_e, v) => cb(v)),
   // NEW-M-7: team-roster 是 ipcMain.handle 通道，主进程不会 send；改监听独立推送事件

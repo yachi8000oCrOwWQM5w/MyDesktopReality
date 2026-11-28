@@ -409,7 +409,9 @@ ${writingRules({ beats: raw.beats || 4, grid: (raw.tones && raw.tones.grid) || 1
     return { ok: true };
   });
   ipcMain.on('band-chat-skip', (e) => { if (fromWin(e)) { cancelChat(); cancelComments(); } });
-  ipcMain.on('band-cancel', (e, id) => { if (!fromWin(e)) return; const c = jobs.get(String(id)); if (c) c.abort(); });
+  // 清理说明（2026-11-28）：原 ipcMain.on('band-cancel') 已删除——
+  // preload-band.js 暴露的 cancel 无任何 UI 调用方（band-ui.js 不调用 api.cancel），
+  // 取消链路由 windowClosed 统一 abort 保底。preload 侧暴露面已同步移除。
 
   return {
     windowClosed: () => { cancelChat(); cancelComments(); project = null; for (const c of jobs.values()) c.abort(); jobs.clear(); for (const m of members) { const t = team[m.id]; if (t && t.perform) t.perform({ kind: 'stop' }); } },

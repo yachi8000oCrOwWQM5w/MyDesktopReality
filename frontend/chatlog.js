@@ -276,6 +276,8 @@ function bind() {
   jb.onclick = exportJson;
   $('export').after(jb);
   // 轮询检测新记录（红点提示，不打断操作）
+  // 2026-11-28 第四轮：5s -> 30s。红点只是非打断提示，30 秒内出现完全
+  // 可接受；原频率下面板开一小时就是 720 个请求。
   setInterval(async () => {
     try {
       const r = await fetch(API + '/api/chatlog?limit=1');
@@ -283,7 +285,7 @@ function bind() {
       const max = d.items && d.items[0] ? d.items[0].id : 0;
       if (lastMaxId && max > lastMaxId) $('newtip').style.display = 'block';
     } catch (e) {}
-  }, 5000);
+  }, 30000);
 }
 
 bind();

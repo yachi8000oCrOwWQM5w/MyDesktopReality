@@ -73,9 +73,17 @@ module.exports = function setupDance({ icon, getMainWindow, say }) {
     panel.loadFile(path.join(__dirname, 'dance.html'));
     panel.on('closed', () => { panel = null; });
   }
-  ipcMain.on('open-dance', () => open());
+  // 清理说明（2026-11-28）：原 ipcMain.on('open-dance') 注册已删除。
+  // 打开编舞面板统一走主进程菜单（main.js 直调 danceRef.open()），
+  // preload 侧的 petAPI.openDance 暴露面已同步移除，全库无调用方（dance.html
+  // 自身窗口内的工具互跳也不经此通道）。
 
-  ipcMain.handle('dance-choreo', async (_e, text) => {
+  // M-4: 编舞三个 IPC 补来源校验（与 local-cut/lyrics 同款）：
+  // 只接受编舞面板自己的调用，防止其它渲染进程触发付费 LLM 调用。
+  const fromPanel = (e) => !!panel && !panel.isDestroyed() && e.sender === panel.webContents;
+
+  ipcMain.handle('dance-choreo', async (e, text) => {
+    if (!fromPanel(e)) return { error: '无权调用' };   // M-4
     const prompt = String(text || '').slice(0, 300);
     if (!prompt) return { error: '先说说想跳什么样的舞' };
     const ml = MOVES.map((m) => `- ${m[0]}（${m[1]}）`).join('\n');
@@ -91,13 +99,15 @@ module.exports = function setupDance({ icon, getMainWindow, say }) {
     return sanitize(plan || fallback(prompt));
   });
 
-  ipcMain.handle('dance-play', async (_e, plan) => {
+  ipcMain.handle('dance-play', async (e, plan) => {
+    if (!fromPanel(e)) return { error: '无权调用' };   // M-4
     const w = getMainWindow && getMainWindow();
     if (!w || w.isDestroyed()) return { error: '主窗口不可用' };
     w.webContents.send('dance-play', sanitize(plan));
     return { ok: true };
   });
-  ipcMain.handle('dance-stop', async () => {
+  ipcMain.handle('dance-stop', async (e) => {
+    if (!fromPanel(e)) return { error: '无权调用' };   // M-4
     const w = getMainWindow && getMainWindow();
     if (w && !w.isDestroyed()) w.webContents.send('dance-stop');
     return { ok: true };

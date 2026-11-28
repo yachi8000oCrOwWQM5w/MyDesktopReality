@@ -149,7 +149,13 @@ async function load() {
   }
 }
 
+let saving = false;   // M-7: 保存防重入，连点不再并发重复 POST
 async function save() {
+  if (saving) return;
+  const saveBtn = document.getElementById('save');
+  saving = true;
+  if (saveBtn) saveBtn.disabled = true;
+  try {
   const triggers = document.getElementById('triggers').value
     .split(/[,，]/)
     .map((item) => item.trim())
@@ -212,6 +218,10 @@ async function save() {
     status.textContent = '已保存，立即生效';
   } catch (error) {
     status.textContent = '保存失败：' + error.message;
+  }
+  } finally {
+    saving = false;
+    if (saveBtn) saveBtn.disabled = false;
   }
 }
 
@@ -483,8 +493,11 @@ let charVoiceCache = []; // /api/characters 的角色列表
 
 function voiceOptions(current) {
   const opts = ['<option value="">跟随默认</option>'];
-  const add = (v, label) => opts.push('<option value="' + String(v).replace(/"/g, '&quot;') + '"'
-    + (v === current ? ' selected' : '') + '>' + String(label).replace(/</g, '&lt;') + '</option>');
+  // M-8: 属性/文本先转 & 再转 < > "，保持与其它页面 esc() 一致的完整转义
+  const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const escText = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const add = (v, label) => opts.push('<option value="' + escAttr(v) + '"'
+    + (v === current ? ' selected' : '') + '>' + escText(label) + '</option>');
   // 全局音色（若已设）也作为一个可选项
   const globalVoice = (document.getElementById('tts-voice') || {}).value || '';
   if (globalVoice) add(globalVoice, '全局音色 · ' + globalVoice.slice(0, 28));
@@ -509,10 +522,11 @@ function renderCharVoices() {
     const tag = c.source === 'pack' ? '<span class="hint" style="margin-left:6px">角色包</span>' : '';
     const v = String(c.voice || '');
     const short = v ? v.slice(0, 30) + (v.length > 30 ? '…' : '') : '跟随默认';
-    return '<div class="row" data-char="' + id.replace(/"/g, '&quot;') + '" style="gap:6px">'
-      + '<label style="min-width:120px" title="' + id.replace(/"/g, '&quot;') + '">' + name.replace(/</g, '&lt;') + tag + '</label>'
-      + '<select class="char-voice-sel" data-id="' + id.replace(/"/g, '&quot;') + '" style="flex:1;min-width:150px">' + voiceOptions(v) + '</select>'
-      + '<button type="button" class="char-voice-test secondary" data-id="' + id.replace(/"/g, '&quot;') + '">试听</button>'
+    const idAttr = id.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');   // M-8: 顺序修正，& 最先
+    return '<div class="row" data-char="' + idAttr + '" style="gap:6px">'
+      + '<label style="min-width:120px" title="' + idAttr + '">' + name.replace(/&/g, '&amp;').replace(/</g, '&lt;') + tag + '</label>'
+      + '<select class="char-voice-sel" data-id="' + idAttr + '" style="flex:1;min-width:150px">' + voiceOptions(v) + '</select>'
+      + '<button type="button" class="char-voice-test secondary" data-id="' + idAttr + '">试听</button>'
       + '<span class="hint char-voice-note" style="min-width:52px">' + (v ? short : '—') + '</span>'
       + '</div>';
   }).join('');

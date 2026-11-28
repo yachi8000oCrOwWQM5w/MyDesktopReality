@@ -89,11 +89,16 @@ function getPack(dataRoot, id) {
 }
 
 // 把包内的相对资源路径解析成绝对路径；绝对路径原样返回。
+// M-3: 解析结果必须仍在本包目录内——outfits.json 的 model / config.model 若写了
+// '../..' 或绝对路径，渲染进程会按返回值直接加载，等于拿到包外任意文件的读取面。
+// 越界一律回退空串（调用方 filter 掉空 model），手放进目录绕过 install() 的包同样受约束。
 function resolvePackAsset(packDirPath, assetPath) {
   const p = String(assetPath || '');
   if (!p) return '';
-  if (path.isAbsolute(p)) return p;
-  return path.join(packDirPath, p);
+  const resolved = path.isAbsolute(p) ? path.resolve(p) : path.join(packDirPath, p);
+  const base = path.resolve(packDirPath);
+  if (resolved !== base && !resolved.startsWith(base + path.sep)) return '';
+  return resolved;
 }
 
 // 给主进程用：角色包的图标路径（若包提供）
@@ -117,8 +122,8 @@ function outfitsFor(dataRoot, id) {
 function publicList(dataRoot) {
   return listPacks(dataRoot).map((p) => ({
     id: p.id,
-    name: p.config.name,
-    jaName: p.config.jaName || p.config.name,
+    name: p.nameZh || p.id,
+    jaName: p.nameJa,
     theme: p.config.theme || '',
     hasModel: !!p.config.model,
     hasVoice: !!p.config.voice,

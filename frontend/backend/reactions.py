@@ -197,7 +197,8 @@ def parse_intent(text: str) -> dict[str, Any]:
     }
 
 
-def score_asset(asset: dict[str, Any], intent: dict[str, Any], now: float) -> float:
+def score_asset(asset: dict[str, Any], intent: dict[str, Any], now: float,
+                learned_by_asset: dict[str, float] | None = None) -> float:
     """源库 V1 排序：词法 + 语义簇 + 偏置 - 近用惩罚。"""
     queries = intent['candidate_queries']
     haystack = (asset['name'] + ' ' + asset['description'] + ' ' +
@@ -228,13 +229,21 @@ def score_asset(asset: dict[str, Any], intent: dict[str, Any], now: float) -> fl
         score += min(0.7, 0.4 * len(shared))
 
     # 学到的偏好：按意图签名分桶
-    with _connect() as connection:
-        learned = connection.execute(
-            'SELECT score FROM intent_scores WHERE asset_id = ? AND signature = ?',
-            (asset['id'], intent['signature'])
-        ).fetchone()
-    if learned:
-        score += max(-1.2, min(1.2, learned['score'] * 0.16))
+    # 2026-11-28 第四轮：N+1 合并——原来每张素材各开一条连接查一次 intent_scores
+    # （N 张素材 = N 次建连 N 次查询，pick 每轮都跑）；pick() 现在按签名一次
+    # 性取回映射后传入。learned_by_asset 为 None 时保留旧的单查行为，兼容其它调用方。
+    learned_score = None
+    if learned_by_asset is not None:
+        learned_score = learned_by_asset.get(str(asset['id']))
+    else:
+        with _connect() as connection:
+            learned = connection.execute(
+                'SELECT score FROM intent_scores WHERE asset_id = ? AND signature = ?',
+                (asset['id'], intent['signature'])
+            ).fetchone()
+            learned_score = learned['score'] if learned else None
+    if learned_score is not None:
+        score += max(-1.2, min(1.2, learned_score * 0.16))
 
     # 近用惩罚：6h 内最高 1.1，6-24h 尾段 0.18，累计使用最多 0.08
     penalty = min(20, asset['usage_count']) * 0.004
@@ -273,7 +282,12 @@ def pick(text: str, force: bool = False, probability: float = 0.35) -> dict[str,
             return None
 
     now = time.time()
-    ranked = [(score_asset(asset, intent, now), asset) for asset in assets]
+    # 2026-11-28 第四轮：该签名下所有素材的学习分一次取回（见 score_asset 注释）
+    with _connect() as connection:
+        learned_map = {str(r['asset_id']): r['score'] for r in connection.execute(
+            'SELECT asset_id, score FROM intent_scores WHERE signature = ?',
+            (intent['signature'],))}
+    ranked = [(score_asset(asset, intent, now, learned_map), asset) for asset in assets]
     ranked = [pair for pair in ranked if pair[0] > 0.22]
     if not ranked:
         return None

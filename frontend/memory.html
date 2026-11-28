@@ -157,6 +157,7 @@ main{padding:16px 22px 42px}
       <input id="fact-key" placeholder="叫什么，如：称呼" />
       <input id="fact-value" placeholder="记什么，如：阿澈" />
       <button id="fact-add" class="primary">记下来</button>
+      <span id="fact-status" class="empty" style="font-size:12px"></span>
     </div>
     <div class="list" id="facts-list"></div>
   </section>
@@ -318,21 +319,32 @@ $('refresh-top').onclick=load;$('quick-refresh').onclick=load;$('refresh-tools')
 $('fact-add').onclick=async()=>{
   const key=$('fact-key').value.trim(),value=$('fact-value').value.trim();
   if(!key||!value)return;
-  const r=await fetch(API+'/api/memory/remember',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,value})});
-  if(r.ok){$('fact-key').value='';$('fact-value').value='';load()}
+  // M-6: 补 r.ok 判断与 try/catch，失败不再静默，网络错误不再成 unhandled rejection
+  try{
+    const r=await fetch(API+'/api/memory/remember',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,value})});
+    const d=await r.json().catch(()=>({}));
+    if(r.ok){$('fact-key').value='';$('fact-value').value='';$('fact-status').textContent='';load()}
+    else{$('fact-status').textContent='没记成：'+(d.error||r.status)}
+  }catch(e){$('fact-status').textContent='没记成：'+e.message}
 };
 $('search-btn').onclick=async()=>{
   const q=$('search-query').value.trim();
   if(!q)return;
   $('search-results').innerHTML='<div class="empty">正在检索…</div>';
-  const r=await fetch(API+'/api/memory/search?q='+encodeURIComponent(q)+'&k=10');
-  const d=await r.json();
-  if(!r.ok){$('search-results').innerHTML='<div class="empty">检索失败：'+esc(d.error||r.status)+'</div>';return}
-  $('search-results').innerHTML=d.results.length?d.results.map(item=>
-    '<div class="list-item result"><div class="meta"><span class="kind">'+esc(KIND[item.kind]||item.kind)+'</span>'+
-    '槽位 '+esc(item.slot||'记忆')+' · 分数 '+String(item.score===undefined?'未知':item.score)+'（排序用未舍入值）'+
-    '<span class="score"> · 出处 '+(sources(item.source_ids)===null?'来源读取失败':sources(item.source_ids)+' 条')+'</span></div><div class="text">'+esc(item.text)+'</div></div>').join(''):
-    '<div class="empty">没有召回相关记忆。换个更具体的问题试试。</div>';
+  // M-6: 先查 ok 再 json()，后端返回非 JSON 错误体时不再抛异常卡死检索区
+  try{
+    const r=await fetch(API+'/api/memory/search?q='+encodeURIComponent(q)+'&k=10');
+    const d=await r.json().catch(()=>null);
+    if(!r.ok){$('search-results').innerHTML='<div class="empty">检索失败：'+esc((d&&d.error)||r.status)+'</div>';return}
+    if(!d){$('search-results').innerHTML='<div class="empty">检索失败：后端返回了无法解析的内容</div>';return}
+    $('search-results').innerHTML=d.results.length?d.results.map(item=>
+      '<div class="list-item result"><div class="meta"><span class="kind">'+esc(KIND[item.kind]||item.kind)+'</span>'+
+      '槽位 '+esc(item.slot||'记忆')+' · 分数 '+String(item.score===undefined?'未知':item.score)+'（排序用未舍入值）'+
+      '<span class="score"> · 出处 '+(sources(item.source_ids)===null?'来源读取失败':sources(item.source_ids)+' 条')+'</span></div><div class="text">'+esc(item.text)+'</div></div>').join(''):
+      '<div class="empty">没有召回相关记忆。换个更具体的问题试试。</div>';
+  }catch(e){
+    $('search-results').innerHTML='<div class="empty">检索失败：'+esc(e.message)+'</div>';
+  }
 };
 async function tool(path,label){
   $('tool-status').textContent=label+'…';

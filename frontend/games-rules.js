@@ -322,7 +322,7 @@
       const pairRanks = Object.keys(by).map(Number).filter((x) => String(x) !== String(r) && by[x].length >= 2);
       if (pairRanks.length >= 2) for (const pc of combosOf(pairRanks, 2, 12)) add(four.concat(pc.flatMap((x) => by[x].slice(0, 2))));
     }
-    // 顺子
+    // 顺子（增长过程中逐次收录 ≥5 的前缀，不再重复扫一遍——原第二重循环产出重复组合）
     const ranks = Object.keys(by).map(Number).filter((r) => r <= 14).sort((a, b) => a - b);
     for (let i = 0; i < ranks.length; i++) {
       const run = [ranks[i]];
@@ -330,7 +330,6 @@
         run.push(ranks[j]);
         if (run.length >= 5) add(run.flatMap((r) => by[r].slice(0, 1)));
       }
-      for (let len = 5; len <= run.length; len++) add(run.slice(0, len).flatMap((r) => by[r].slice(0, 1)));
     }
     // 连对
     const pairs = Object.keys(by).map(Number).filter((r) => r <= 14 && by[r].length >= 2).sort((a, b) => a - b);
@@ -778,15 +777,17 @@
   /*                              导出                                   */
   /* ================================================================== */
 
+  // 清理说明（2026-11-28）：导出里删除了 games.js 从不使用的 win / combo / beats /
+  // gen / valid（规则内部仍在用，只是不再对外暴露），避免造成"这些在被人调"的假象。
   const GamesRules = {
     /** 五子棋：15×15，四方向五连，AI 评分落子 */
-    gomoku: { init: gomokuInit, apply: gomokuApply, aiMove: gomokuAI, isOver: gomokuOver, result: gomokuResult, win: gomokuWin },
+    gomoku: { init: gomokuInit, apply: gomokuApply, aiMove: gomokuAI, isOver: gomokuOver, result: gomokuResult },
     /** 斗地主：54 张牌，牌型识别/压牌/最小可压牌穷举 AI */
-    ddz: { init: ddzInit, apply: ddzApply, aiMove: ddzAI, isOver: ddzOver, result: ddzResult, combo: ddzCombo, beats: ddzBeats, gen: ddzGen },
+    ddz: { init: ddzInit, apply: ddzApply, aiMove: ddzAI, isOver: ddzOver, result: ddzResult },
     /** 飞行棋：36 格 + 特殊格，掷 6 再掷，决出前三 */
     ludo: { init: ludoInit, apply: ludoApply, aiMove: ludoAI, isOver: ludoOver, result: ludoResult },
     /** UNO：108 张牌，万能选色 + skip/reverse/+2/+4，决出前四 */
-    uno: { init: unoInit, apply: unoApply, aiMove: unoAI, isOver: unoOver, result: unoResult, valid: unoValid }
+    uno: { init: unoInit, apply: unoApply, aiMove: unoAI, isOver: unoOver, result: unoResult }
   };
 
   root.GamesRules = GamesRules;

@@ -7,9 +7,11 @@ import time
 from typing import Any
 
 # 确定性沉默：这些输入不值得回
+# 2026-11-28 修正：' ok' 原来带前导空格，strip 后永远匹配不到（NEW-B-8 时代在
+# main._should_ignore 打的补丁）。这里直接修根：允许开头任意空白，ok/OK 都拦下。
 SILENT_PATTERNS = [
     r'^(晚安|拜拜|再见|goodbye|bye|睡了|我去睡了)[。！!~～.]*$',
-    r'^(嗯|哦|好| ok|okay|知道了)[。！!~～.]*$',
+    r'^\s*(嗯|哦|好|ok|okay|知道了)[。！!~～.]*$',
     r'^(哈哈+|呵呵+[。！!~～.]*)$',
 ]
 

@@ -8,8 +8,17 @@ contextBridge.exposeInMainWorld('petAPI', {
   onHotkey: (callback) => {
     ipcRenderer.on('hotkey', () => callback());
   },
-  setTop: (value) => {
-    ipcRenderer.send('set-top', value);
+  // 清理说明（2026-11-28）：以下 6 个 API 已删除（主进程无 handler 或全库无调用方）：
+  // setTop / openCover / openDance / setAvatarMode / resetPosition / setBackendRole
+  // —— 对应菜单入口全部直调主进程函数。
+  // 第五轮恢复：openTools / openGames 两个暴露面保留 —— teleagent-out 的
+  // audit-verify.js / button-audit.js / games-verify.js 验证脚本靠它们打开
+  // 面板后注入测试，属验证基础设施，产品渲染层无调用方也要留。
+  openTools: () => {
+    ipcRenderer.send('open-tools');
+  },
+  openGames: () => {
+    ipcRenderer.send('open-games');
   },
   showMenu: () => {
     ipcRenderer.send('show-menu');
@@ -26,16 +35,9 @@ contextBridge.exposeInMainWorld('petAPI', {
   openStudio: () => {
     ipcRenderer.send('open-studio');
   },
-  openGames: () => {
-    ipcRenderer.send('open-games');
-  },
   openPlayer: () => {
     ipcRenderer.send('open-player');
   },
-  openCover: () => {
-    ipcRenderer.send('open-cover');
-  },
-  openDance: () => ipcRenderer.send('open-dance'),
   onDancePlay: (cb) => ipcRenderer.on('dance-play', (_e, plan) => cb(plan)),
   onDanceStop: (cb) => ipcRenderer.on('dance-stop', () => cb()),
   sendPlayerControl: (action) => ipcRenderer.send('player:control', action),
@@ -58,9 +60,6 @@ contextBridge.exposeInMainWorld('petAPI', {
   openInstrument: (kind) => {
     ipcRenderer.send('open-instrument', kind);
   },
-  openTools: () => {
-    ipcRenderer.send('open-tools');
-  },
   onShowTools: (callback) => {
     ipcRenderer.on('show-tools', () => callback());
   },
@@ -72,9 +71,6 @@ contextBridge.exposeInMainWorld('petAPI', {
   },
   openLyrics: () => {
     ipcRenderer.send('open-lyrics-window');
-  },
-  setAvatarMode: (on) => {
-    ipcRenderer.send('set-avatar-mode', on);
   },
   avatars: {
     list: () => ipcRenderer.invoke('avatar-list'),
@@ -134,9 +130,6 @@ contextBridge.exposeInMainWorld('petAPI', {
   setOutfit: (key) => {
     ipcRenderer.send('set-outfit', key);
   },
-  resetPosition: () => {
-    ipcRenderer.send('reset-position');
-  },
   onWindowSize: (callback) => {
     ipcRenderer.on('window-size', (_event, state) => callback(state));
   },
@@ -192,9 +185,6 @@ contextBridge.exposeInMainWorld('petAPI', {
   getCharacterLines: (id) => ipcRenderer.invoke('get-character-lines', id),
   setCharacter: (id) => {
     ipcRenderer.send('set-character', id);
-  },
-  setBackendRole: (id) => {
-    ipcRenderer.send('set-backend-role', id);
   },
   onSwitchCharacterTo: (callback) => {
     ipcRenderer.on('switch-character-to', (_event, id) => callback(id));

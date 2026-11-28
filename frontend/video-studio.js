@@ -3,7 +3,7 @@
 'use strict';
 const path = require('path');
 const fs = require('fs');
-const { ipcMain, dialog, shell, BrowserWindow } = require('electron');
+const { ipcMain, dialog, BrowserWindow } = require('electron');   // shell 已随 video-open-folder 一并清理
 const paintConfig = require('./paint-config');
 
 const DEFAULT_BASE = 'https://api.siliconflow.cn/v1';
@@ -117,11 +117,9 @@ function setup({ dataRoot, icon }) {
     } catch (err) { return { error: '读取图片失败：' + err.message }; }
   });
 
-  ipcMain.handle('video-config', (e) => {
-    if (!fromWin(e)) return { error: '只能在视频工坊里使用' };
-    const c = cfg(dataRoot);
-    return { ready: !!c.key, base: c.base, model: MODEL, costPerSec: DURATION_COST };
-  });
+  // 清理说明（2026-11-28）：原 ipcMain.handle('video-config') 已删除——
+  // video-ui.js 不调用 api.config（成本/类型信息页面本地写死与主进程常量对齐），
+  // preload-video.js 的暴露面已同步移除，全库无调用方。
 
   ipcMain.handle('video-generate', async (e, p = {}) => {
     if (!fromWin(e)) return { error: '只能在视频工坊里使用' };
@@ -207,7 +205,8 @@ function setup({ dataRoot, icon }) {
     }
   });
 
-  ipcMain.on('video-open-folder', (e) => { if (!fromWin(e)) return; shell.openPath(require('electron').app.getPath('videos')); }); // NEW-P-8: 与同批次其它通道一致补来源校验
+  // 清理说明（2026-11-28）：原 ipcMain.on('video-open-folder') 已删除——
+  // video-ui.js 不调用 api.openFolder，preload-video.js 的暴露面已同步移除。
   return { open };
 }
 

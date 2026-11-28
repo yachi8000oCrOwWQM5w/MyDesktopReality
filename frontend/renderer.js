@@ -1680,17 +1680,8 @@ if (window.petAPI) {
       doSwap();
     }
   });
-  if (window.petAPI.onTrialVoice) {
-    window.petAPI.onTrialVoice(async () => {
-      // 气泡留到试听语音播完，别让字先消失声音还在响
-      say('（试听）你好，我是宵崎奏。今天也在陪你。', undefined, '', !muted);
-      try {
-        await speak('你好，我是宵崎奏。今天也在陪你。');
-      } catch (error) {
-        setHint('试听失败：' + error.message);
-      }
-    });
-  }
+  // 清理说明（2026-11-28）：原 onTrialVoice 监听块已删除——
+  // preload 侧 trial-voice 通道早已移除（NEW-M-5），此监听永远不会被触发。
 }
 
 sendButton.addEventListener('click', () => {

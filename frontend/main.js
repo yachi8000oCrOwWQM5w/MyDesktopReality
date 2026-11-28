@@ -1393,15 +1393,10 @@ function applyCharacter(id) {
 }
 
 ipcMain.on('set-character', (event, id) => { if (fromTrusted(event)) applyCharacter(id); });
-// 渲染层切后端角色：走 IPC + 来源校验，不让任意面板直接 fetch /api/role/set
-ipcMain.on('set-backend-role', (event, id) => {
-  if (!fromTrusted(event)) return;
-  const safe = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
-  if (!safe) return;
-  http.request({ hostname: '127.0.0.1', port: 8000, path: '/api/role/set', method: 'POST',
-    headers: { 'Content-Type': 'application/json' } }, () => {})
-    .on('error', () => {}).end(JSON.stringify({ id: safe }));
-});
+// 清理说明（2026-11-28）：原 ipcMain.on('set-backend-role') 已删除——
+// 渲染层切角色统一走 set-character（applyCharacter 内部会同步后端 /api/role/set），
+// petAPI.setBackendRole 暴露面无任何调用方。
+// 渲染层也不允许直接 fetch /api/role/set（安全约束维持不变）。
 
 ipcMain.on('reminders-sync', (_event, items) => {
   // F-P2-5: 只接受数组，截断到 100 条并逐项白名单字段，防止 state 文件被任意数据撑大
@@ -1425,11 +1420,8 @@ ipcMain.on('reminders-sync', (_event, items) => {
   rebuildMenus();
 });
 
-ipcMain.on('set-top', (_event, value) => {
-  if (win) {
-    win.setAlwaysOnTop(Boolean(value));
-  }
-});
+// 清理说明（2026-11-28）：原 ipcMain.on('set-top') 已删除——
+// 托盘菜单直调 win.setAlwaysOnTop，petAPI.setTop 全库无调用方。
 
 let dragOrigin = null;
 
@@ -1496,7 +1488,11 @@ ipcMain.on('games-record-win', (_e, game, names) => {
     fs.writeFileSync(GAMES_WINS, JSON.stringify(all, null, 2), 'utf-8');
   } catch (e) {}
 });
-ipcMain.on('open-games', () => openPanel('games.html', '小游戏', 900, 760));
+// 清理说明（2026-11-28）：原 ipcMain.on('set-avatar-mode')（空 handler，头像模式已下线）/
+// ipcMain.on('reset-position') 已删除——菜单直调对应函数，preload 暴露面无调用方。
+// open-tools / open-games 两个注册先删后恢复：teleagent-out 的验证脚本依赖
+// petAPI.openTools()/openGames() 打开面板，见下方 openToolsPanel 处恢复说明。
+
 ipcMain.on('open-player', () => openPanel('player.html', '音乐播放器', 820, 680));
 
 // 散心：会话式指令转发到后端（只在本机页面可调用）
@@ -1541,9 +1537,9 @@ ipcMain.on('player:state', (_e, state) => {
   for (const w of BrowserWindow.getAllWindows()) {
     if (!w.isDestroyed()) w.webContents.send('player-state-now', playerNow);
   }
-  if (wasPlaying !== playerNow.playing && win && !win.isDestroyed()) {
-    win.webContents.send('player-playing', playerNow.playing);
-  }
+  // 清理说明（2026-11-28）：原 'player-playing' 单独推送已删除——
+  // 渲染层没有任何 onplayer-playing 监听，状态变化统一走 player-state-now。
+  if (wasPlaying) { /* wasPlaying 不再单独消费 */ }
 });
 ipcMain.on('player:save-list', (_e, list) => {
   try { fs.writeFileSync(PLAYER_LIST, JSON.stringify(Array.isArray(list) ? list.slice(0, 100) : [], null, 2), 'utf-8'); } catch (err) {}
@@ -1633,7 +1629,12 @@ function openToolsPanel() {
   }
   gw.once('closed', clear);
 }
-ipcMain.on('open-tools', openToolsPanel);
+// 清理说明（2026-11-28）：原 ipcMain.on('open-tools', openToolsPanel) 注册曾删除——
+// 2026-11-28 第五轮恢复：audit-verify.js / button-audit.js 靠 petAPI.openTools()
+// 打开群面板做高权限 IPC 注入测试；open-games 同理（games-verify.js）。
+// 产品渲染层无调用方，但这是验证基础设施，保留。
+ipcMain.on('open-tools', () => openToolsPanel());
+ipcMain.on('open-games', () => openPanel('games.html', '小游戏', 900, 760));
 ipcMain.on('open-band', () => { if (bandHost) bandHost.open({ dataRoot: DATA_ROOT, icon: charIcon(winState.character), say: (t, ja) => win && !win.isDestroyed() && win.webContents.send('plugin-say', { text: t, opts: { ja } }) }); });
 ipcMain.on('open-synth-window', () => { if (synthHostRef) synthHostRef.open(); });
 // 创作工具箱里的电吉他/贝斯/架子鼓（所有角色可用）
@@ -1728,8 +1729,8 @@ ipcMain.handle('characters:pick-folder', async () => {
   const r = await dialog.showOpenDialog({ title: '选择角色包文件夹', properties: ['openDirectory'] });
   return r.canceled || !r.filePaths || !r.filePaths[0] ? '' : r.filePaths[0];
 });
-// 头像模式已移除：保留通道仅为兼容旧插件调用，不再改变窗口状态
-ipcMain.on('set-avatar-mode', () => {});
+// 头像模式已移除（2026-11-28）：原 ipcMain.on('set-avatar-mode') 空通道一并删除，
+// preload 侧 setAvatarMode 暴露面同步移除，无调用方不影响任何页面与插件。
 // 画画配置独立读写（主进程直读 config.json，不经过后端白名单）
 ipcMain.handle('paint-config-get', () => {
   // F-P0-1: readRaw 读/解析失败会抛错；这里只做展示，捕获后回退默认值，绝不写回配置
@@ -1854,7 +1855,9 @@ ipcMain.handle('get-window-state', () => {
       const pack = characterPacks.getPack(DATA_ROOT, safeId);
       if (pack) {
         character = Object.assign({}, pack.config);
-        if (pack.config.model) character.model = toRenderPath(characterPacks.resolvePackAsset(pack.dir, pack.config.model));
+        // 越界的 model 路径会被 resolvePackAsset 拒成空串，保留原相对值让渲染层回退默认模型
+        const resolved = pack.config.model ? characterPacks.resolvePackAsset(pack.dir, pack.config.model) : '';
+        if (resolved) character.model = toRenderPath(resolved);
       }
     }
   } catch (error) {
@@ -1902,15 +1905,8 @@ ipcMain.on('set-size', (_event, sizeName) => {
   changeSize(sizeName);
 });
 
-ipcMain.on('reset-position', () => {
-  if (!win) return;
-  const [width, baseHeight] = winSize();
-  const position = defaultPosition([width, baseHeight]);
-  winState.x = position.x;
-  winState.y = position.y;
-  win.setPosition(position.x, position.y);
-  saveState();
-});
+// 清理说明（2026-11-28）：原 ipcMain.on('reset-position') 已删除——
+// 托盘菜单「回到屏幕右下角」直调同款逻辑，petAPI.resetPosition 无调用方。
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
