@@ -1477,6 +1477,22 @@ ipcMain.on('games-record-win', (_e, game, names) => {
 ipcMain.on('open-games', () => openPanel('games.html', '小游戏', 900, 760));
 ipcMain.on('open-player', () => openPanel('player.html', '音乐播放器', 820, 680));
 
+// 散心：会话式指令转发到后端（只在本机页面可调用）
+ipcMain.handle('outing:action', async (_e, action, scene) => {
+  try {
+    const body = JSON.stringify({ action, scene: scene || 'river' });
+    return await new Promise((resolve) => {
+      const req = http.request({ hostname: '127.0.0.1', port: 8000, path: '/api/life/outing', method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, (res) => {
+        let d = ''; res.on('data', (c) => d += c);
+        res.on('end', () => { try { resolve(JSON.parse(d)); } catch (e) { resolve({ ok: false, error: '解析失败' }); } });
+      });
+      req.on('error', () => resolve({ ok: false, error: '后端没连上' }));
+      req.end(body);
+    });
+  } catch (e) { return { ok: false, error: String(e.message || e) }; }
+});
+
 // 音乐播放器：本地文件选择 + 官方网页跳转 + 播放状态同步
 const MUSIC_SITES = {
   netease: 'https://music.163.com/', qq: 'https://y.qq.com/',
@@ -1532,24 +1548,41 @@ const STICKER_MOOD = {
 };
 ipcMain.handle('sticker:pick', (_e, mood) => {
   try {
-    // 自带的表情图只有真冬那套 Q 版素材，别的角色用会串戏（用户反馈）。
-    // 只有当前角色是 mafuyu（或其服装变体）时才配图；其它角色返回 null 走纯文字气泡。
-    const cid = String(winState.character || '').toLowerCase();
-    if (cid !== 'mafuyu' && !/^mafuyu[_-]/.test(cid)) return null;
+    // 按 manifest 的 char 标签选本角色的图（借鉴 MMJ 插件 2.5.4 的 chooseAuto）。
+    // 只配当前角色自己的图——没有就返回 null（不回退别的角色，避免串戏）。
+    // 外来角色包只要往 stickers/ 放 stk_<角色id>_*.png 并在 manifest 标 char，就能自动生效。
+    const cid = String(winState.character || '').toLowerCase().replace(/[_-].*$/, '');
     const dirs = [path.join(__dirname, 'plugins', 'sticker-pack', 'stickers'),
                   path.join(DATA_ROOT, 'plugins', 'sticker-pack', 'stickers')];
     const key = String(mood || 'calm');
     const names = STICKER_MOOD[key] || ['idle', 'fish', 'serious'];
+    // 读所有目录的 manifest + 兜底扫描没有 manifest 的图
     const found = [];
     for (const d of dirs) {
       if (!fs.existsSync(d)) continue;
+      let meta = [];
+      const mf = path.join(d, 'manifest.json');
+      if (fs.existsSync(mf)) {
+        try { const j = JSON.parse(fs.readFileSync(mf, 'utf-8')); if (Array.isArray(j)) meta = j; } catch (e) {}
+      }
+      const metaByFile = new Map(meta.map((m) => [String(m.file || ''), m]));
       for (const n of fs.readdirSync(d)) {
-        if (!/^stk_[a-z]+\.(png|gif|jpg|jpeg|webp)$/i.test(n)) continue;
-        found.push({ name: n, id: n.replace(/^stk_/, '').replace(/\.[^.]+$/, '').toLowerCase() });
+        if (!/^stk_[a-z0-9_]+\.(png|gif|jpg|jpeg|webp)$/i.test(n)) continue;
+        const m = metaByFile.get(n);
+        const short = n.replace(/^stk_/, '').replace(/\.[^.]+$/, '').toLowerCase();
+        // char 标签：manifest 优先；没有 manifest 时从 id 前缀推断（stk_mafuyu_xxx）
+        const char = m && m.char ? String(m.char).toLowerCase()
+          : (/_/.test(short) ? short.split('_')[0] : '');
+        found.push({ name: n, id: short, char, label: m && m.label ? String(m.label) : short });
       }
     }
-    if (!found.length) return null;
-    const hit = found.find((f) => names.includes(f.id)) || found[Math.floor(Math.random() * found.length)];
+    // 只留本角色的图；无图就不配
+    const mine = found.filter((f) => f.char === cid || f.char === 'mmj' || f.char === '');
+    if (!mine.length) return null;
+    // mood 关键词先匹配中文 label / id，没命中就随机
+    const words = names.map((w) => String(w).toLowerCase());
+    const hit = mine.find((f) => words.some((w) => f.label.toLowerCase().includes(w) || f.id.includes(w)))
+      || mine[Math.floor(Math.random() * mine.length)];
     const imgPath = path.join(dirs.find((d) => fs.existsSync(path.join(d, hit.name))), hit.name);
     const ext = path.extname(imgPath).toLowerCase();
     const stat = fs.statSync(imgPath);

@@ -1873,6 +1873,38 @@ def observability() -> Any:
 PANEL_CONTRACT = 'pet.panel.v1'
 
 
+def _group_state_rules(ids: list[str]) -> str:
+    """群聊状态规则通道（借鉴 pet-life 1.2.0 规则 9/10/11）。
+    只写定性体感，绝不报数值；数值留在 state，不进 prompt。"""
+    parts = []
+    for cid in ids:
+        try:
+            st = companion_state.load_for(cid)
+        except Exception:
+            continue
+        energy = float(st.get('energy', 75) or 0)
+        fatigue = float(st.get('fatigue', 20) or 0)
+        work = st.get('work')
+        outing = st.get('outing')
+        sleep = st.get('sleep_state', 'awake')
+        feel = []
+        if isinstance(work, dict) and work.get('name'):
+            feel.append('正在' + str(work['name']) + '，说话简短一点')
+        elif isinstance(outing, dict) and outing.get('scene_name'):
+            feel.append('正在' + str(outing['scene_name']) + '散心，说话符合眼前场景')
+        elif sleep == 'asleep':
+            feel.append('迷迷糊糊的')
+        elif fatigue > 70 or energy < 30:
+            feel.append('有点累，话会短一点')
+        if feel:
+            parts.append('· ' + str(cid) + '：' + '；'.join(feel))
+    rules = '\n\n【此刻她们的状态（只影响语气，别说出来，更不要报数字）】\n' + '\n'.join(parts) if parts else ''
+    rules += ('\n规则补充：除非对方主动提到睡觉/休息，或现在已经超过 23:30，否则不要主动催对方睡觉、'
+              '也不要用「明天还有课」「该歇着了」这类话结束对话。'
+              '谁在忙或在外面散心，就按那个场景说话，不要像还在电脑前一样。')
+    return rules
+
+
 def _group_system_prompt(ids: list[str], max_lines: int) -> str:
     """群聊台 system prompt：一次调用让模型扮演多位成员（借鉴 25时桌宠团 group.js）。"""
     name = str(CFG.get("user_name", "") or "你")
@@ -1891,6 +1923,7 @@ def _group_system_prompt(ids: list[str], max_lines: int) -> str:
         f'此刻你就是她们，正在 Nightcord 语音频道里和{name}聊天。直接代入，别提"角色""AI""程序""扮演"这类词，就像真的是在和朋友说话。在线的人：\n'
         + '\n'.join(roster)
         + '\n\n【彼此怎么称呼】在 Nightcord 上用各自的网名或昵称：奏叫真冬「まふゆ」（线上雪）、绘名「絵名」（えななん）、瑞希「瑞希」（Amia）、初音「ミク」；真冬、绘名、瑞希、初音都叫奏「奏」，线上叫她「K」。其他人对绘名叫「绘名」、对真冬叫「まふゆ」、对瑞希叫「瑞希」、对初音叫「ミク」。奏私下自称「わたし」；真冬私下声音平淡、不带敬语；绘名直率；瑞希随性带点调侃；初音话少平静。这些称呼自然用上，不要每次都报全名，也不要用错别人的专长（真冬作词、绘名插画、瑞希视频、奏作曲）。'
+        + _group_state_rules(ids)
         + '\n\n只输出一个 JSON 对象：'
         '{"lines":[{"who":"角色id","to":"user 或 角色id 或 all","reply":"中文口语，一两句话","ja":"reply 的日语","mood":"心情","action":"动作"}]}'
         + f'\n规则：\n1. lines 按说话顺序排，最多 {max_lines} 句，至少 2 句（除非明显只该一个人回答）；同一个人一轮最多两句。必须让不同的角色都开口。'
@@ -2418,10 +2451,69 @@ def get_state() -> Any:
     return companion_state.decay(copy.deepcopy(companion_state.load()))
 
 
+@app.get("/api/group/member-states")
+def group_member_states() -> Any:
+    """群成员的生活状态（定性文案，不报数字）：打工中/散心中/睡觉中/空闲。"""
+    out = {}
+    try:
+        for c in character_store.list_chars():
+            cid = str(c.get('id', '') or '')
+            if not cid:
+                continue
+            st = companion_state.load_for(cid)
+            work = st.get('work')
+            outing = st.get('outing')
+            if isinstance(work, dict) and work.get('name'):
+                out[cid] = '打工中 · ' + str(work['name'])
+            elif isinstance(outing, dict) and outing.get('scene_name'):
+                out[cid] = { 'text': '散心中 · ' + str(outing['scene_name']),
+                             'scene': str(outing.get('scene') or '') }
+            elif st.get('sleep_state') == 'asleep':
+                out[cid] = '休息中'
+            elif float(st.get('fatigue', 0) or 0) > 70 or float(st.get('energy', 100) or 0) < 30:
+                out[cid] = '有点累'
+    except Exception:
+        pass
+    return out
+
+
 @app.get("/api/life/economy")
 def life_economy() -> Any:
     """生活经济快照：内部数值 + 体感文案，界面自行选择显示。"""
     return companion_state.life_snapshot(companion_state.load())
+
+
+@app.get("/api/life/shop")
+def life_shop() -> Any:
+    """商店清单：id/name/price/type，前端做分类与搜索。"""
+    return [{'id': k, 'name': v['name'], 'price': v['price'], 'type': v.get('type', '其它')}
+            for k, v in companion_state.SHOP_ITEMS.items()]
+
+
+@app.get("/api/life/outing/scenes")
+def outing_scenes() -> Any:
+    """散心地点清单（只给名字，不报数值）。"""
+    return {k: {'name': v['name']} for k, v in companion_state.OUTING_SCENES.items()}
+
+
+@app.post("/api/life/outing")
+def life_outing(payload: dict[str, Any]) -> Any:
+    """开始/结束散心。散心不花钱不扣精力，只换场景、回心情、偶尔带纪念物。"""
+    action = str(payload.get('action', '') or '')
+    st = companion_state.load()
+    # 到点自动结束
+    if st.get('outing') and _time.time() >= float(st['outing'].get('end', 0)):
+        companion_state.end_outing(st)
+    if action == 'start':
+        result = companion_state.start_outing(st, str(payload.get('scene', 'river')),
+                                              float(payload.get('hours', 1) or 1))
+    elif action == 'end':
+        result = companion_state.end_outing(st)
+    else:
+        return JSONResponse(status_code=400, content={"error": "未知操作"})
+    if not result.get('ok'):
+        return JSONResponse(status_code=400, content=result)
+    return {"ok": True, "result": result, "snapshot": companion_state.life_snapshot(st)}
 
 
 @app.post("/api/life/action")
@@ -2443,6 +2535,8 @@ def life_action(payload: dict[str, Any]) -> Any:
         result = companion_state.wake_up(st)
     elif action == 'buy':
         result = companion_state.buy(st, str(payload.get('item', '')))
+    elif action == 'ask':
+        result = companion_state.ask_money(st, float(payload.get('amount', 10) or 10))
     else:
         return JSONResponse(status_code=400, content={"error": "未知操作"})
     if not result.get('ok'):

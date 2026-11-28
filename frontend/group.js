@@ -131,6 +131,32 @@ if (window.petAPI && window.petAPI.avatars) {
   loadCustomAvatars();
 }
 
+/* ---------- 群成员生活状态（打工中/散心中/休息中）---------- */
+let memberStates = {};
+async function refreshMemberStates() {
+  try {
+    const r = await fetch(API + '/api/group/member-states');
+    if (r.ok) {
+      memberStates = await r.json(); renderRoster();
+      // 谁在散心就铺谁的场景背景（散心结束自动恢复）
+      const bg = $('scene-bg');
+      if (bg) {
+        const outing = Object.values(memberStates).find((v) => v && typeof v === 'object' && v.scene);
+        if (outing && outing.scene) {
+          const sceneMap = { river:'park', park:'park', cafe:'cafe', bookstore:'library', arcade:'arcade' };
+          bg.style.backgroundImage = 'url("assets/scenes/bg-' + (sceneMap[outing.scene] || 'park') + '.jpg")';
+          bg.classList.add('on');
+        } else {
+          bg.classList.remove('on');
+        }
+      }
+    }
+  } catch (e) {}
+}
+// 每 30 秒刷新，首次打开也拉一次
+setInterval(refreshMemberStates, 30000);
+setTimeout(refreshMemberStates, 1200);
+
 /* ---------- 导航：群(左) → 频道/成员(中) ---------- */
 function renderRoster() {
   const box = $('roster');
@@ -161,7 +187,7 @@ function renderRoster() {
       <div class="chan ${m.online ? '' : 'off'} ${target === m.id ? 'on' : ''}" data-id="${esc(m.id)}" title="${esc(m.name)}${m.voice ? '' : ' · 没有声音'}">
         <img src="${avatarSrc(m.id)}" alt="">
         <span class="nm" style="color:${m.color}">${esc(m.name)}</span>
-        <span class="st"></span>
+        <span class="st">${esc(typeof memberStates[m.id] === 'string' ? memberStates[m.id] : (memberStates[m.id] && memberStates[m.id].text) || '')}</span>
       </div>
       <div class="ctl">
         <a data-av="pick">换头像</a>${customAvatars[m.id] ? '<a data-av="reset">用回默认</a>' : ''}<a data-av="settings">设置</a>

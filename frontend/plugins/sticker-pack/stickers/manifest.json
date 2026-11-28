@@ -1,0 +1,110 @@
+[
+  {
+    "id": "mafuyu_aggrieved",
+    "char": "mafuyu",
+    "label": "真冬·委屈",
+    "file": "stk_aggrieved.gif"
+  },
+  {
+    "id": "mafuyu_blank",
+    "char": "mafuyu",
+    "label": "真冬·发呆",
+    "file": "stk_blank.jpg"
+  },
+  {
+    "id": "mafuyu_cold",
+    "char": "mafuyu",
+    "label": "真冬·冷淡",
+    "file": "stk_cold.jpg"
+  },
+  {
+    "id": "mafuyu_dazed",
+    "char": "mafuyu",
+    "label": "真冬·懵",
+    "file": "stk_dazed.gif"
+  },
+  {
+    "id": "mafuyu_dontget",
+    "char": "mafuyu",
+    "label": "真冬·不懂",
+    "file": "stk_dontget.jpg"
+  },
+  {
+    "id": "mafuyu_ellipsis",
+    "char": "mafuyu",
+    "label": "真冬·无语",
+    "file": "stk_ellipsis.jpg"
+  },
+  {
+    "id": "mafuyu_fish",
+    "char": "mafuyu",
+    "label": "真冬·摸鱼",
+    "file": "stk_fish.gif"
+  },
+  {
+    "id": "mafuyu_flip",
+    "char": "mafuyu",
+    "label": "真冬·翻白眼",
+    "file": "stk_flip.gif"
+  },
+  {
+    "id": "mafuyu_giveup",
+    "char": "mafuyu",
+    "label": "真冬·放弃",
+    "file": "stk_giveup.jpg"
+  },
+  {
+    "id": "mafuyu_idle",
+    "char": "mafuyu",
+    "label": "真冬·发呆",
+    "file": "stk_idle.jpg"
+  },
+  {
+    "id": "mafuyu_plushfish",
+    "char": "mafuyu",
+    "label": "真冬·抱鱼玩偶",
+    "file": "stk_plushfish.gif"
+  },
+  {
+    "id": "mafuyu_puzzled",
+    "char": "mafuyu",
+    "label": "真冬·疑惑",
+    "file": "stk_puzzled.jpg"
+  },
+  {
+    "id": "mafuyu_question",
+    "char": "mafuyu",
+    "label": "真冬·疑问",
+    "file": "stk_question.jpg"
+  },
+  {
+    "id": "mafuyu_remind",
+    "char": "mafuyu",
+    "label": "真冬·提醒",
+    "file": "stk_remind.jpg"
+  },
+  {
+    "id": "mafuyu_serious",
+    "char": "mafuyu",
+    "label": "真冬·认真",
+    "file": "stk_serious.jpg"
+  },
+  {
+    "id": "mafuyu_smug",
+    "char": "mafuyu",
+    "label": "真冬·得意",
+    "file": "stk_smug.jpg"
+  },
+  {
+    "id": "mafuyu_soulless",
+    "char": "mafuyu",
+    "label": "真冬·空洞",
+    "file": "stk_soulless.gif"
+  },
+  {
+    "id": "mafuyu_weary",
+    "char": "mafuyu",
+    "label": "真冬·疲惫",
+    "file": "stk_weary.jpg"
+  }
+]

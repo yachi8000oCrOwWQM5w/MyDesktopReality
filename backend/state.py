@@ -31,6 +31,7 @@ DEFAULT_STATE = {
     'sleep_start': 23,    # 作息开始小时
     'sleep_end': 8,       # 作息结束小时
     'sleep_debt': 0.0,    # 睡眠债（小时），不足 6h 的短睡累积
+    'outing': None,       # 散心：{scene, scene_name, start, end, mood}——只在用户要求时开启，不花钱不扣精力
     'inventory': [],      # [{id, name, qty}] 背包
 }
 
@@ -80,6 +81,19 @@ def _num(value: Any, default: float = 0.0) -> float:
 def load() -> dict[str, Any]:
     try:
         data = json.loads(STATE_PATH.read_text(encoding='utf-8'))
+        return {**DEFAULT_STATE, **data}
+    except Exception:
+        return dict(DEFAULT_STATE)
+
+
+def load_for(role_id: str | None = None) -> dict[str, Any]:
+    """读指定角色的状态（群聊要给每个在场成员注入状态，不能只读当前角色）。"""
+    if not role_id:
+        return load()
+    try:
+        from role_data import role_path
+        p = role_path('state.json', role_id)
+        data = json.loads(p.read_text(encoding='utf-8'))
         return {**DEFAULT_STATE, **data}
     except Exception:
         return dict(DEFAULT_STATE)
@@ -217,10 +231,21 @@ WORK_SCENES = {
     'cafe':    {'name': '咖啡厅兼职', 'hours': [8, 22], 'rate': 8.0, 'cost': 0.0},
 }
 SHOP_ITEMS = {
-    'medicine': {'name': '感冒药', 'price': 12.0},
-    'snack':    {'name': '小点心', 'price': 8.0},
-    'tea':      {'name': '热茶',   'price': 6.0},
-    'gift':     {'name': '小礼物', 'price': 20.0},
+    # 吃食
+    'tea':       {'name': '热茶',     'price': 6.0,  'type': '吃食'},
+    'snack':     {'name': '小点心',   'price': 8.0,  'type': '吃食'},
+    'ramen':     {'name': '泡面',     'price': 12.0, 'type': '吃食'},
+    'cake':      {'name': '小蛋糕',   'price': 18.0, 'type': '吃食'},
+    'candy':     {'name': '糖果',     'price': 4.0,  'type': '吃食'},
+    # 用品
+    'medicine':  {'name': '感冒药',   'price': 12.0, 'type': '用品'},
+    'bandage':   {'name': '创可贴',   'price': 5.0,  'type': '用品'},
+    'perfume':   {'name': '香水',     'price': 30.0, 'type': '用品'},
+    # 小物
+    'penlight':  {'name': '荧光棒',   'price': 10.0, 'type': '小物'},
+    'photo':     {'name': '拍立得',   'price': 25.0, 'type': '小物'},
+    'musicbox':  {'name': '八音盒',   'price': 40.0, 'type': '小物'},
+    'gift':      {'name': '小礼物',   'price': 20.0, 'type': '小物'},
 }
 
 
@@ -237,6 +262,7 @@ def life_snapshot(state: dict[str, Any]) -> dict[str, Any]:
         'sleep_start': int(state.get('sleep_start', 23)),
         'sleep_end': int(state.get('sleep_end', 8)),
         'inventory': list(state.get('inventory') or []),
+        'outing': dict(state.get('outing')) if isinstance(state.get('outing'), dict) else None,
         'energy_text': '精神还行' if energy >= 60 else '还算够用' if energy >= 30 else '有点撑不住',
     }
 
@@ -309,6 +335,25 @@ def wake_up(state: dict[str, Any]) -> dict[str, Any]:
     return {'ok': True, 'hours': round(hours, 2), 'debt': state['sleep_debt']}
 
 
+def ask_money(state: dict[str, Any], amount: float) -> dict[str, Any]:
+    """向她要钱：不搞成功率公式，按此刻状态自然回应。
+    心情好、有余钱就给；累了/手头紧就温柔地拒绝。"""
+    amt = max(1.0, min(50.0, _num(amount, 10)))
+    money = _num(state.get('money'))
+    mood = _num(state.get('mood'))
+    tired = _num(state.get('fatigue')) > 70 or _num(state.get('energy')) < 30
+    if state.get('work') or state.get('sleep_state') == 'asleep' or state.get('outing'):
+        return {'ok': False, 'error': '她现在不在', 'reply': '……现在不在。'}
+    if money < amt:
+        return {'ok': False, 'error': '手头不够', 'reply': '我这点钱，刚够自己花。'}
+    if tired or mood < -20:
+        return {'ok': False, 'error': '她今天不太想', 'reply': '今天有点累，下次吧。'}
+    state['money'] = round(money - amt, 2)
+    save(state)
+    return {'ok': True, 'amount': amt,
+            'reply': '给你。' if mood >= 20 else '……拿去吧。'}
+
+
 def buy(state: dict[str, Any], item: str) -> dict[str, Any]:
     it = SHOP_ITEMS.get(str(item))
     if not it:
@@ -326,3 +371,58 @@ def buy(state: dict[str, Any], item: str) -> dict[str, Any]:
     state['inventory'] = inv
     save(state)
     return {'ok': True, 'name': it['name']}
+
+
+# ---------- 散心：work/sleep 之外的第三状态 ----------
+# 设计：不花钱、不扣精力、不影响健康。只是换个地方待一会儿，回来心情好一点，
+# 偶尔带一件小纪念物（复用 inventory）。场景描述进 prompt，语气自然变化。
+OUTING_SCENES = {
+    'river':   {'name': '河边',     'line': '水声很轻，她坐着发了会儿呆。',       'gift': '一片叶子'},
+    'park':    {'name': '公园',     'line': '风把树叶吹得很响，她慢慢走了一圈。', 'gift': '一朵小花'},
+    'cafe':    {'name': '咖啡厅',   'line': '窗边的位置很安静，她点了一杯热的。', 'gift': '一张杯垫'},
+    'bookstore': {'name': '书店',   'line': '她翻了几本书，最后什么都没买。',     'gift': '一张书签'},
+    'arcade':  {'name': '游戏厅',   'line': '街机声音很吵，她却玩得很专注。',     'gift': '一枚游戏币'},
+}
+
+
+def start_outing(state: dict[str, Any], scene: str, hours: float = 1.0) -> dict[str, Any]:
+    sc = OUTING_SCENES.get(str(scene))
+    if not sc:
+        return {'ok': False, 'error': '没有这个散心的地方'}
+    if state.get('outing'):
+        return {'ok': False, 'error': '她已经在外面了'}
+    if state.get('work'):
+        return {'ok': False, 'error': '她还在忙，走不开'}
+    if state.get('sleep_state') == 'asleep':
+        return {'ok': False, 'error': '她正睡着呢'}
+    now = time.time()
+    state['outing'] = {'scene': scene, 'scene_name': sc['name'],
+                       'start': now, 'end': now + max(0.25, min(4.0, hours)) * 3600,
+                       'line': sc['line'], 'gift': sc['gift']}
+    state['mood'] = min(100.0, _num(state.get('mood')) + 8.0)
+    save(state)
+    return {'ok': True, 'name': sc['name'], 'line': sc['line']}
+
+
+def end_outing(state: dict[str, Any]) -> dict[str, Any]:
+    out = state.get('outing')
+    if not isinstance(out, dict):
+        return {'ok': False, 'error': '她没在外面'}
+    # 一会儿就回来也好，久一点也好——不扣任何数值，只带回心情和纪念物
+    got = ''
+    if time.time() - _num(out.get('start')) >= 1800:   # 半小时以上才带东西
+        gift = str(out.get('gift') or '')
+        if gift:
+            inv = [x for x in (state.get('inventory') or []) if isinstance(x, dict)]
+            found = next((x for x in inv if x.get('name') == gift), None)
+            if found:
+                try: found['qty'] = int(found.get('qty', 0)) + 1
+                except (TypeError, ValueError): found['qty'] = 1
+            else:
+                inv.append({'id': 'souvenir', 'name': gift, 'qty': 1})
+            state['inventory'] = inv
+            got = gift
+    state['outing'] = None
+    state['mood'] = min(100.0, _num(state.get('mood')) + 5.0)
+    save(state)
+    return {'ok': True, 'line': str(out.get('line') or ''), 'gift': got}

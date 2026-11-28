@@ -187,8 +187,21 @@ main{padding:16px 22px 42px}
           <button id="eco-settle" type="button">收工</button>
           <button id="eco-sleep" type="button">休息</button>
           <button id="eco-wake" type="button">叫醒</button>
-          <select id="eco-item"><option value="tea">热茶 · 6</option><option value="snack">小点心 · 8</option><option value="medicine">感冒药 · 12</option><option value="gift">小礼物 · 20</option></select>
+          <input id="shop-q" type="search" placeholder="找点什么…" style="width:110px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:#fff">
+          <span id="shop-cats" style="display:flex;gap:4px"></span>
+          <select id="eco-item" style="max-width:150px"></select>
           <button id="eco-buy" type="button">买</button>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <button id="outing-go" type="button">去散散心…</button>
+          <button id="outing-back" type="button">叫她回来</button>
+          <span class="hint" id="outing-status"></span>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <span class="hint" style="margin-right:4px">向她要</span>
+          <input id="ask-amount" type="number" min="1" max="50" value="10" style="width:64px;padding:5px;border:1px solid var(--line);border-radius:6px">
+          <button id="ask-money" type="button">开口</button>
+          <span class="hint" id="ask-reply"></span>
         </div>
         <div class="tool-status" id="eco-status"></div>
       </section>
@@ -435,6 +448,8 @@ async function loadEconomy(){
     +lifeCard('手头',{text:st.money>=30?'还宽裕':st.money>=10?'够用':'有点紧',special:st.money<10})
     +lifeCard('背包',{text:inv,special:false});
   $('eco-status').textContent=st.sleep_state==='asleep'?'她在休息。':'';
+  // 散心状态显示
+  $('outing-status').textContent = st.outing ? ('散心中 · ' + (st.outing.scene_name || '')) : '';
 }
 async function ecoAction(action,extra){
   if (window.__ecoBusy) return;
@@ -453,13 +468,67 @@ async function ecoAction(action,extra){
   }catch(e){$('eco-status').textContent='没成：'+e.message}
   finally{window.__ecoBusy=false}
 }
+/* 商店：分类 + 搜索（借鉴 pet-life 1.2.0 的纯 UI 改进） */
+let shopItems = [], shopCat = '';
+async function loadShop() {
+  const items = await api('/api/life/shop', []);
+  if (!Array.isArray(items)) return;
+  shopItems = items;
+  const cats = Array.from(new Set(items.map(i=>i.type)));
+  $('shop-cats').innerHTML = cats.map(c=>'<button type="button" data-cat="'+esc(c)+'" '
+    +'style="padding:3px 8px;font-size:11px;border:1px solid var(--line);border-radius:6px;background:'
+    +(shopCat===c?'var(--accent-soft)':'#fff')+'">'+esc(c)+'</button>').join('');
+  $('shop-cats').querySelectorAll('button').forEach(btn=>{
+    btn.onclick=()=>{ shopCat = (shopCat===btn.dataset.cat?'':btn.dataset.cat); loadShop(); };
+  });
+  renderShopOptions();
+}
+function renderShopOptions() {
+  const q = ($('shop-q').value||'').trim().toLowerCase();
+  const list = shopItems.filter(i=>(!shopCat||i.type===shopCat) && (!q||i.name.toLowerCase().includes(q)));
+  const sel = $('eco-item');
+  const old = sel.value;
+  sel.innerHTML = list.map(i=>'<option value="'+esc(i.id)+'">'+esc(i.name)+' · '+Number(i.price).toFixed(0)+'</option>').join('');
+  if (list.some(i=>i.id===old)) sel.value = old;
+}
 function bindEconomy(){
+  const qq = $('shop-q'); if (qq) qq.oninput = renderShopOptions;
+  loadShop();
   const b=(id,fn)=>{const el=$(id);if(el)el.onclick=fn};
   b('eco-work',()=>ecoAction('work',{scene:$('eco-scene').value}));
   b('eco-settle',()=>ecoAction('settle'));
   b('eco-sleep',()=>ecoAction('sleep'));
   b('eco-wake',()=>ecoAction('wake'));
   b('eco-buy',()=>ecoAction('buy',{item:$('eco-item').value}));
+  b('ask-money',async()=>{
+    try{
+      const amt=Math.max(1,Math.min(50,Number($('ask-amount').value)||10));
+      const r=await fetch(API+'/api/life/action',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'ask',amount:amt})});
+      const d=await r.json();
+      const res=d.result||d;
+      $('ask-reply').textContent=res.reply||d.error||'……';
+      if(d.ok)loadEconomy();
+    }catch(e){$('ask-reply').textContent='……'}
+  });
+  b('outing-go',async()=>{
+    try{
+      const r=await fetch(API+'/api/life/outing',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'start',scene:'river'})});
+      const d=await r.json();
+      $('outing-status').textContent=d.ok?('散心中 · '+(d.result.name||'')):(d.error||'去不了');
+      if(d.ok)loadEconomy();
+    }catch(e){$('outing-status').textContent='去不了'}
+  });
+  b('outing-back',async()=>{
+    try{
+      const r=await fetch(API+'/api/life/outing',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'end'})});
+      const d=await r.json();
+      $('outing-status').textContent=d.ok?((d.result.gift?'带回了'+d.result.gift+'。':'回来了。')):(d.error||'');
+      if(d.ok)loadEconomy();
+    }catch(e){$('outing-status').textContent='联系不上'}
+  });
 }
 async function load(){
   // 首次打开/切角色后数据可能还没就绪（如 /api/daily 懒生成要几秒），

@@ -1331,6 +1331,27 @@ async function sendChat(text) {
     }
     // 插件抢答：chat:before 事件里 cancel=true 时由插件直接回答，不走后端
     try {
+      // 散心指令：用对话代替按钮（借鉴 pet-life 的会话式状态转换）
+      if (window.petAPI && window.petAPI.outingAction) {
+        const outGo = /(去散散心|出去走走|去散步|散散心|去(河边|公园|咖啡厅|书店|游戏厅)|去(外面|外面走走))/.exec(chatText);
+        const outBack = /(回来吧|回家吧|回来啦|别逛了|回去吧)/.exec(chatText);
+        if (outGo || outBack) {
+          const scene = outGo ? (/河边/.test(chatText) ? 'river' : /公园|散步/.test(chatText) ? 'park'
+            : /咖啡厅|咖啡/.test(chatText) ? 'cafe' : /书店|书/.test(chatText) ? 'bookstore'
+            : /游戏厅/.test(chatText) ? 'arcade' : 'river') : '';
+          const r = await window.petAPI.outingAction(outBack ? 'end' : 'start', scene);
+          if (r && r.ok) {
+            const res = r.result || {};
+            const ans = outBack
+              ? (res.line || '嗯，回来了。') + (res.gift ? ' 还带回了' + res.gift + '。' : '')
+              : '好，去' + (res.name || '外面') + '待一会儿。' + (res.line || '');
+            say(ans, 5000, '', false);
+          } else {
+            say(r && r.error ? r.error : '现在走不开。', 3000, '', false);
+          }
+          return;
+        }
+      }
       // 音乐播放指令：由播放器处理，她直接代答，不走大模型
       if (window.petAPI && window.petAPI.openPlayer) {
         const m = /(暂停|停止|别放了|关掉音乐|静音|继续|接着放|下一首|切歌|换一首|上一首|打开音乐|音乐播放器)/.exec(chatText);
