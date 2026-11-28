@@ -31,6 +31,9 @@ DEFAULT_STATE = {
     'work': None,         # {scene, start, end, rate} 打工中
     'sleep_start': 23,    # 作息开始小时
     'sleep_end': 8,       # 作息结束小时
+    'nap_start': 13,      # 午睡窗口 13:00–14:00（只在高疲劳时自动眯一会儿）
+    'nap_end': 14,
+    'late_night': 0.0,    # 熬夜累计小时（过了作息仍 Interactive 才累加，不报数字）
     'sleep_debt': 0.0,    # 睡眠债（小时），不足 6h 的短睡累积
     'outing': None,       # 散心：{scene, scene_name, start, end, mood}——只在用户要求时开启，不花钱不扣精力
     'inventory': [],      # [{id, name, qty}] 背包
@@ -77,6 +80,27 @@ def _num(value: Any, default: float = 0.0) -> float:
         return result if result == result else default
     except (TypeError, ValueError):
         return default
+
+
+def _clock(state: dict[str, Any]) -> tuple[int, int]:
+    """当前小时和分钟（本地时区）。"""
+    t = time.localtime()
+    return t.tm_hour, t.tm_min
+
+
+def _in_window(hour: int, start: int, end: int) -> bool:
+    """判断小时是否落在 [start, end) 窗口内，支持跨午夜（如 23→8）。"""
+    if start <= end:
+        return start <= hour < end
+    return hour >= start or hour < end
+
+
+def _night_start(state: dict[str, Any]) -> int:
+    return int(_num(state.get('sleep_start'), 23))
+
+
+def _night_end(state: dict[str, Any]) -> int:
+    return int(_num(state.get('sleep_end'), 8))
 
 
 def load() -> dict[str, Any]:
@@ -129,15 +153,48 @@ def decay(state: dict[str, Any]) -> dict[str, Any]:
         else:
             lingering['intensity'] = intensity
 
-    # 睡眠恢复：只在进入睡眠状态时算一次，不因反复读取而累积
-    if hours > 6 and state.get('sleep_state') != 'asleep':
-        state['sleep_state'] = 'asleep'
-        state['energy'] = 100.0
-        state['fatigue'] = 0.0
-        # last_sleep 记真正的入睡时刻（离线起点），否则 wake_up 会算出 0 小时
-        state['last_sleep'] = now - hours * 3600
-    elif state.get('sleep_state') == 'asleep' and hours < 0.1:
-        state['sleep_state'] = 'awake'
+    # ===== 按真实时钟的睡眠状态机（不再是"6小时不互动就睡"）=====
+    hour, minute = _clock(state)
+    night = _in_window(hour, _night_start(state), _night_end(state))
+    cur = str(state.get('sleep_state') or 'awake')
+    last_sleep = _num(state.get('last_sleep'), 0)
+
+    if cur == 'asleep' and state.get('manual_sleep'):
+        # 手动睡的：只在睡够 6 小时或过了起床时间才自然醒，白天不会被强制唤醒
+        if (now - last_sleep) >= 6 * 3600:   # 睡够才醒；白天手动休息不会被时钟强制唤醒
+            _settle_sleep(state, max(0.0, (now - last_sleep) / 3600))
+            state['sleep_state'] = 'awake'
+            state['manual_sleep'] = False
+    elif cur == 'asleep':
+        # 夜里睡够了（过了起床时间）→ 自然醒，结算睡眠
+        if not night and hour >= _night_end(state):
+            slept = max(0.0, (now - last_sleep) / 3600)
+            _settle_sleep(state, slept)
+            state['sleep_state'] = 'awake'
+    elif cur == 'napping':
+        # 午睡窗口结束或睡够 40 分钟 → 醒
+        if not _in_window(hour, int(_num(state.get('nap_start'), 13)), int(_num(state.get('nap_end'), 14))) \
+           or (now - last_sleep) >= 40 * 60:
+            slept = max(0.0, (now - last_sleep) / 3600)
+            state['energy'] = min(100.0, _num(state.get('energy')) + 20.0)
+            state['fatigue'] = max(0.0, _num(state.get('fatigue')) - 15.0)
+            state['sleep_state'] = 'awake'
+    else:
+        # 醒着时：夜里渐入困意；白天疲劳高且有午睡窗口就眯一会儿
+        if night:
+            state['sleep_state'] = 'drowsy' if hour < _night_start(state) + 1 else 'asleep'
+            state['last_sleep'] = now if state['sleep_state'] == 'asleep' else last_sleep
+        elif _in_window(hour, int(_num(state.get('nap_start'), 13)), int(_num(state.get('nap_end'), 14))) \
+             and float(state.get('fatigue', 0) or 0) > 65:
+            state['sleep_state'] = 'napping'
+            state['last_sleep'] = now
+        else:
+            state['sleep_state'] = 'awake'
+
+    # 离线时长的补偿：夜里离线=真睡了（回精力）；白天离线只是没在电脑前（不回满）
+    if hours > 1 and state.get('sleep_state') in ('asleep', 'awake'):
+        if night and last_sleep and abs(now - last_sleep - hours * 3600) < 300:
+            state['energy'] = min(100.0, _num(state.get('energy')) + min(40.0, hours * 8))
 
     # 身体状态演化：每小时最多算一次，避免反复 load 累加。
     # 太累 / 睡眠债高会慢慢消耗，休息够会慢慢恢复；不报数字，只影响体感。
@@ -151,11 +208,25 @@ def decay(state: dict[str, Any]) -> dict[str, Any]:
         health = _num(state.get('health'))
         if fatigue > 70 or debt > 3:
             health -= 2.0 * steps
-        elif state.get('sleep_state') == 'asleep' or (fatigue < 35 and debt < 1):
+        elif state.get('sleep_state') in ('asleep', 'napping') or (fatigue < 35 and debt < 1):
             health += 1.5 * steps
         state['health'] = max(0.0, min(100.0, health))
         state['last_health_tick'] = now
     return state
+
+
+def _settle_sleep(state: dict[str, Any], hours: float) -> None:
+    """自然醒时结算：睡够还睡眠债、回精力；短睡留债。"""
+    h = max(0.0, min(12.0, hours))
+    debt = _num(state.get('sleep_debt'))
+    if h >= 6:
+        repaid = min(debt, h - 6)
+        state['sleep_debt'] = round(max(0.0, debt - repaid), 3)
+        state['energy'] = min(100.0, _num(state.get('energy')) + 30.0)
+        state['health'] = min(100.0, _num(state.get('health')) + 6.0)
+    else:
+        state['sleep_debt'] = round(debt + max(0.0, 6 - h), 3)
+    state['fatigue'] = max(0.0, _num(state.get('fatigue')) - min(60.0, h * 12))
 
 
 def band_of(value: float) -> dict[str, Any]:
@@ -212,7 +283,16 @@ def on_interaction(state: dict[str, Any], mood: str) -> dict[str, Any]:
         }
     state['energy'] = max(0.0, _num(state.get('energy'), 75.0) - 0.5)
     state['fatigue'] = min(100.0, _num(state.get('fatigue'), 20.0) + 0.4)
-    state['sleep_state'] = 'awake'
+    # 熬夜判定：过了作息时间还在聊天就算熬夜（累计小时，不报数字）
+    hour, _ = _clock(state)
+    if _in_window(hour, _night_start(state), _night_end(state)):
+        state['sleep_state'] = 'drowsy'
+        prev_chat = _num(state.get('last_interaction'), 0)
+        if prev_chat and time.time() - prev_chat < 3600:   # 连续互动才累加，避免误判
+            state['late_night'] = round(_num(state.get('late_night')) + 0.25, 3)
+            state['health'] = max(0.0, _num(state.get('health')) - 0.4)
+    else:
+        state['sleep_state'] = 'awake'
     state['last_interaction'] = time.time()
     save(state)
     return state
@@ -239,6 +319,10 @@ def hint(state: dict[str, Any]) -> str:
         parts.append('她有点累，说话会短一点')
     if state['sleep_state'] == 'asleep':
         parts.append('她刚从休息里被叫醒，还有点迷糊')
+    elif state['sleep_state'] == 'napping':
+        parts.append('她刚眯了一会儿，还有点软绵绵的')
+    elif state['sleep_state'] == 'drowsy' or _num(state.get('late_night')) > 0.5:
+        parts.append('她很困了，眼睛快睁不开')
     if state['open_loop'] > 30:
         parts.append('她心里还惦记着之前没说完的话')
     return '【她的状态和你们的关系（这是她自己的感受，不要告诉对方，也不要报数字）：' + '；'.join(parts) + '。】'
@@ -309,6 +393,8 @@ def life_snapshot(state: dict[str, Any]) -> dict[str, Any]:
           else '还好，没什么不舒服',
         'money': round(_num(state.get('money')), 2),
         'sleep_state': state.get('sleep_state', 'awake'),
+        'late_night': round(_num(state.get('late_night')), 3),
+        'nap_window': [int(_num(state.get('nap_start'), 13)), int(_num(state.get('nap_end'), 14))],
         'work': dict(work) if isinstance(work, dict) else None,
         'sleep_start': int(state.get('sleep_start', 23)),
         'sleep_end': int(state.get('sleep_end', 8)),
@@ -359,9 +445,10 @@ def settle_work(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def start_sleep(state: dict[str, Any]) -> dict[str, Any]:
-    if state.get('sleep_state') == 'asleep':
+    if state.get('sleep_state') in ('asleep', 'napping'):
         return {'ok': False, 'error': '已经睡着了'}
     state['sleep_state'] = 'asleep'
+    state['manual_sleep'] = True   # 手动睡的不会被自动逻辑在白天唤醒
     state['last_sleep'] = time.time()
     state['work'] = None
     save(state)
@@ -369,8 +456,14 @@ def start_sleep(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def wake_up(state: dict[str, Any]) -> dict[str, Any]:
-    if state.get('sleep_state') != 'asleep':
+    if state.get('sleep_state') not in ('asleep', 'napping'):
         return {'ok': False, 'error': '没在睡觉'}
+    if state.get('sleep_state') == 'napping':
+        state['energy'] = min(100.0, _num(state.get('energy')) + 20.0)
+        state['fatigue'] = max(0.0, _num(state.get('fatigue')) - 15.0)
+        state['sleep_state'] = 'awake'
+        save(state)
+        return {'ok': True, 'hours': 0.5, 'debt': _num(state.get('sleep_debt')), 'nap': True}
     hours = max(0.0, (time.time() - _num(state.get('last_sleep'))) / 3600)
     debt = _num(state.get('sleep_debt'))
     if hours >= 6:
@@ -382,6 +475,7 @@ def wake_up(state: dict[str, Any]) -> dict[str, Any]:
         state['sleep_debt'] = round(debt + max(0.0, 6 - hours), 3)
         state['energy'] = max(0.0, _num(state.get('energy')) - 5.0)
     state['sleep_state'] = 'awake'
+    state['manual_sleep'] = False
     save(state)
     return {'ok': True, 'hours': round(hours, 2), 'debt': state['sleep_debt']}
 

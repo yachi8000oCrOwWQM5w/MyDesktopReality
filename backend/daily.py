@@ -186,8 +186,10 @@ def _seed_for_role(now: str, history: str, role_id: str) -> str:
         if eco.get('outing'):
             hints.append('她现在在' + str(eco['outing'].get('scene_name') or '外面') + '散心，'
                          '这一步的 place 要写那个地方，别写"床上/书桌前"')
-        if eco.get('sleep_state') == 'asleep':
+        if eco.get('sleep_state') in ('asleep', 'napping'):
             hints.append('她正在休息，安排里留点安静的事')
+        elif eco.get('sleep_state') == 'drowsy' or float(eco.get('late_night') or 0) > 0.5:
+            hints.append('她有点困或熬了夜，今天别安排太满')
         if eco.get('energy') is not None and eco['energy'] < 30:
             hints.append('她精力不太够，今天适合慢一点')
         if hints:

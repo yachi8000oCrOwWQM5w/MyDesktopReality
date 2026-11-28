@@ -1894,6 +1894,10 @@ def _group_state_rules(ids: list[str]) -> str:
             feel.append('正在' + str(outing['scene_name']) + '散心，说话符合眼前场景')
         elif sleep == 'asleep':
             feel.append('迷迷糊糊的')
+        elif sleep == 'napping':
+            feel.append('刚眯了一会儿，声音还软着')
+        elif sleep == 'drowsy':
+            feel.append('有点困，眼睛快睁不开了')
         elif fatigue > 70 or energy < 30:
             feel.append('有点累，话会短一点')
         if feel:
@@ -2318,6 +2322,11 @@ def life_state_status() -> Any:
         elif st.get('sleep_state') == 'asleep':
             s['location'] = '床上'
             s['busy'] = '睡着了'
+        elif st.get('sleep_state') == 'napping':
+            s['location'] = '窗边'
+            s['busy'] = '眯一会儿'
+        elif st.get('sleep_state') == 'drowsy':
+            s['sleep_feel'] = {'text': '眼睛有点酸', 'special': True}
         # 身体状况 → 诗性体感（数值系统的 health 终于和"头有点沉沉的"连通了）
         s['health'] = {'text': str(companion_state.life_snapshot(st).get('health_text') or '还好'),
                        'special': float(st.get('health', 85) or 0) < 55}
@@ -2485,8 +2494,10 @@ def group_member_states() -> Any:
             elif isinstance(outing, dict) and outing.get('scene_name'):
                 out[cid] = { 'text': '散心中 · ' + str(outing['scene_name']),
                              'scene': str(outing.get('scene') or '') }
-            elif st.get('sleep_state') == 'asleep':
+            elif st.get('sleep_state') in ('asleep', 'napping'):
                 out[cid] = '休息中'
+            elif st.get('sleep_state') == 'drowsy':
+                out[cid] = '有点困'
             elif float(st.get('fatigue', 0) or 0) > 70 or float(st.get('energy', 100) or 0) < 30:
                 out[cid] = '有点累'
     except Exception:

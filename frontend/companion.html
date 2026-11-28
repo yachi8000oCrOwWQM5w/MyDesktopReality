@@ -566,7 +566,7 @@ async function load(){
     lifeCard('身体感受',life.health)+lifeCard('饥饿',life.hunger)+lifeCard('在忙吗',life.busy)+lifeCard('位置',life.location)+
     lifeCard('困倦',life.sleep_feel)+    lifeCard('精力',{text:state.energy<30?'有点撑不住':state.energy<60?'还算够用':'精神还行',special:state.energy<30})+
     lifeCard('疲倦',{text:state.fatigue>70?'有点累了':state.fatigue>40?'稍微有点乏':'还好',special:state.fatigue>70})+
-    lifeCard('睡眠',{text:state.sleep_state==='asleep'?'睡梦里':state.sleep_state==='drowsy'?'有点困':'醒着',special:state.sleep_state!=='awake'});
+    lifeCard('睡眠',{text:state.sleep_state==='asleep'?'睡梦里':state.sleep_state==='napping'?'眯一会儿':state.sleep_state==='drowsy'?'有点困':'醒着',special:state.sleep_state!=='awake'});
   loadEconomy();
   const items=(daily.items||[]).slice().sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
   const nm=nowMinute();
@@ -587,7 +587,7 @@ async function load(){
     mini('精力',pct(state.energy)+'%','今天还能撑多久',state.energy<30?'warn':'')+
     mini('疲倦',pct(state.fatigue)+'%',state.fatigue>70?'该歇了':'还撑得住',state.fatigue>70?'warn':'')+
     mini('心情',moodLabel(state),(Number(state.mood)||0)+' / 100','')+
-    mini('睡眠',state.sleep_state==='asleep'?'睡梦里':state.sleep_state==='drowsy'?'有点困':'醒着','她现在的样子','')+
+    mini('睡眠',state.sleep_state==='asleep'?'睡梦里':state.sleep_state==='napping'?'眯一会儿':state.sleep_state==='drowsy'?'有点困':'醒着','她现在的样子','')+
     mini('关系',bandLabel(v),pct(v)+' / 100','ok')+
     mini('心情余韵',linger?(MOOD[linger.mood]||linger.mood):'平静',linger?'还剩 '+pct0to1(linger.intensity)+'%':'现在没有余韵',linger?'warn':'ok');
 
