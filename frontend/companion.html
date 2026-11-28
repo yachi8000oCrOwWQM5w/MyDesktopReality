@@ -178,38 +178,10 @@ main{padding:16px 22px 42px}
         <div class="life-grid" id="life-grid"></div>
         <div class="life-note" id="life-note">这是角色自己的主观体感，不是诊断，也不是你身体的数据。 <button type="button" id="btn-open-observation" style="padding:2px 8px;font-size:11px">查看完整观察面板 →</button></div>
       </section>
-      <section class="panel" id="life-section">
-        <div class="panel-head"><h2>生活</h2><span class="sub">打工 · 休息 · 买点东西</span></div>
-        <div class="life-grid" id="eco-grid"></div>
-        <div class="tools" style="margin-top:10px">
-          <select id="eco-scene"><option value="class">教室上课</option><option value="cafe">咖啡厅兼职</option><option value="show">演出</option></select>
-          <button id="eco-work" type="button">去打工</button>
-          <button id="eco-settle" type="button">收工</button>
-          <button id="eco-sleep" type="button">休息</button>
-          <button id="eco-wake" type="button">叫醒</button>
-          <input id="shop-q" type="search" placeholder="搜名字或说明…" style="flex:1;min-width:120px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:#fff">
-          <span id="shop-cats" style="display:flex;gap:4px;flex-wrap:wrap"></span>
-        </div>
-        <div id="shop-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0"></div>
-        <div class="row" style="margin-top:6px">
-          <select id="outing-scene" style="max-width:120px">
-            <option value="river">河边</option><option value="park">公园</option>
-            <option value="cafe">咖啡厅</option><option value="bookstore">书店</option>
-            <option value="arcade">游戏厅</option><option value="dance">舞蹈训练室</option>
-            <option value="backstage">演唱会舞台</option><option value="rooftop">天台</option>
-            <option value="classroom">教室</option>
-          </select>
-          <button id="outing-go" type="button">去散散心…</button>
-          <button id="outing-back" type="button">叫她回来</button>
-          <span class="hint" id="outing-status"></span>
-        </div>
-        <div class="row" style="margin-top:6px">
-          <span class="hint" style="margin-right:4px">向她要</span>
-          <input id="ask-amount" type="number" min="1" max="50" value="10" style="width:64px;padding:5px;border:1px solid var(--line);border-radius:6px">
-          <button id="ask-money" type="button">开口</button>
-          <span class="hint" id="ask-reply"></span>
-        </div>
-        <div class="tool-status" id="eco-status"></div>
+      <section class="panel">
+        <div class="panel-head"><h2>她的生活</h2><span class="sub">打工 · 散心 · 商店 · 背包</span></div>
+        <div class="life-grid" id="mini-life"></div>
+        <div class="row" style="margin-top:8px"><button type="button" id="btn-open-life" class="act">打开生活面板 →</button></div>
       </section>
       <section class="panel">
         <div class="panel-head"><h2>今日概览</h2><span class="sub" id="today-date"></span></div>
@@ -443,118 +415,15 @@ function continuityHtml(cont){const rows=[];if(cont.unfinished)rows.push('<div c
   rows.push('<div class="list-item"><div class="meta">慢变基调</div><div class="text">'+esc(toneLabel(cont.tone))+'</div></div>');
   rows.push('<div class="list-item"><div class="meta">主动开口</div><div class="text">'+(cont.initiative_ok===false?'今天已停':'仍然可用')+'</div></div>');
   return rows.join('')}
-/* ---------- 生活经济：数值藏在内部，面板只显示体感文案 ---------- */
-async function loadEconomy(keepStatus){
-  const st=await api('/api/life/economy',{});
-  const box=$('eco-grid');if(!box)return;
-  const working=st.work&&st.work.name?st.work.name:'空闲';
+/* ---------- 精简生活卡（完整操作在独立「生活面板」） ---------- */
+async function loadMiniLife(){
+  const st=await api('/api/life/economy',{})||{};
+  const box=$('mini-life'); if(!box) return;
   const inv=(st.inventory||[]).filter(x=>x.qty>0);
-  const invText=inv.length?inv.map(x=>x.name+'×'+x.qty).join('、'):'空的';
   box.innerHTML=lifeCard('精力',{text:st.energy_text||'精神还行',special:st.energy<30})
     +lifeCard('身体',{text:st.health_text||'还好',special:st.health<55})
-    +lifeCard('在忙吗',{text:working,special:!!st.work})
-    +lifeCard('手头',{text:st.money>=30?'还宽裕':st.money>=10?'够用':'有点紧',special:st.money<10})
-    +lifeCard('背包',{text:invText,special:false});
-  // 背包里的东西可以点一下用掉（吃东西/用药 → 写进记忆）
-  const bagCard=box.children[4];
-  if(bagCard && inv.length){
-    bagCard.style.cursor='pointer';
-    bagCard.title='点一下用掉一件';
-    bagCard.onclick=()=>{
-      const pick=inv[Math.floor(Math.random()*inv.length)];
-      if(pick && confirm('用掉「'+pick.name+'」吗？')) ecoAction('use',{item:pick.name});
-    };
-  }
-  if(!keepStatus) $('eco-status').textContent=st.sleep_state==='asleep'?'她在休息。':'';
-  // 散心状态显示
-  $('outing-status').textContent = st.outing ? ('散心中 · ' + (st.outing.scene_name || '')) : '';
-}
-async function ecoAction(action,extra){
-  if (window.__ecoBusy) return;
-  window.__ecoBusy = true;
-  const body=Object.assign({action},extra||{});
-  try{
-    const r=await fetch(API+'/api/life/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const d=await r.json();
-    if(!r.ok||d.error)throw new Error(d.error||'操作失败');
-    const res=d.result||{};
-    let msg={'work':'她去'+String(res.name||'')+'了。','settle':'收工了，赚了 '+Number(res.earned||0).toFixed(1)+'。',
-      'sleep':'她去休息了。','wake':'叫醒她了，睡了 '+Number(res.hours||0).toFixed(1)+' 小时。',
-      'buy':'买了'+String(res.name||'')+'。'}[action]||'好了。';
-    $('eco-status').textContent=msg;
-    await loadEconomy(true);   // 保留刚写的成功提示，别被状态覆盖
-  }catch(e){$('eco-status').textContent='没成：'+e.message}
-  finally{window.__ecoBusy=false}
-}
-/* 商店：分类 + 搜索（借鉴 pet-life 1.2.0 的纯 UI 改进） */
-let shopItems = [], shopCat = '';
-async function loadShop() {
-  const items = await api('/api/life/shop', []);
-  if (!Array.isArray(items)) return;
-  shopItems = items;
-  const cats = Array.from(new Set(items.map(i=>i.type)));
-  $('shop-cats').innerHTML = cats.map(c=>'<button type="button" data-cat="'+esc(c)+'" '
-    +'style="padding:3px 8px;font-size:11px;border:1px solid var(--line);border-radius:6px;background:'
-    +(shopCat===c?'var(--accent-soft)':'#fff')+'">'+esc(c)+'</button>').join('');
-  $('shop-cats').querySelectorAll('button').forEach(btn=>{
-    btn.onclick=()=>{ shopCat = (shopCat===btn.dataset.cat?'':btn.dataset.cat); loadShop(); };
-  });
-  renderShopOptions();
-}
-function renderShopOptions() {
-  const q = ($('shop-q').value||'').trim().toLowerCase();
-  const list = shopItems.filter(i=>(!shopCat||i.type===shopCat)
-    && (!q||(String(i.name)+' '+String(i.desc||'')).toLowerCase().includes(q)));
-  const grid = $('shop-grid');
-  if (!grid) return;
-  grid.innerHTML = list.map(i=>
-    '<div style="border:1px solid var(--line);border-radius:9px;padding:8px;background:#fff;display:flex;flex-direction:column;gap:5px">'
-    +'<div style="font-size:16px">'+esc(i.emoji||'🎁')+' '+esc(i.name)+'</div>'
-    +'<div style="font-size:11px;color:var(--muted);flex:1;line-height:1.4">'+esc(i.desc||'')+'</div>'
-    +'<div style="font-size:11px;color:var(--accent)">'+Number(i.price).toFixed(0)+' · '+esc(i.type)+'</div>'
-    +'<button type="button" data-buy="'+esc(i.id)+'" style="padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;font-size:11px">买下</button>'
-    +'</div>').join('') || '<div class="hint" style="grid-column:1/-1">没有符合条件的商品。</div>';
-  grid.querySelectorAll('[data-buy]').forEach(btn=>{
-    btn.onclick=()=>ecoAction('buy',{item:btn.dataset.buy});
-  });
-}
-function bindEconomy(){
-  const qq = $('shop-q'); if (qq) qq.oninput = renderShopOptions;
-  loadShop();
-  const b=(id,fn)=>{const el=$(id);if(el)el.onclick=fn};
-  b('eco-work',()=>ecoAction('work',{scene:$('eco-scene').value}));
-  b('eco-settle',()=>ecoAction('settle'));
-  b('eco-sleep',()=>ecoAction('sleep'));
-  b('eco-wake',()=>ecoAction('wake'));
-  b('ask-money',async()=>{
-    try{
-      const amt=Math.max(1,Math.min(50,Number($('ask-amount').value)||10));
-      const r=await fetch(API+'/api/life/action',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({action:'ask',amount:amt})});
-      const d=await r.json();
-      const res=d.result||d;
-      $('ask-reply').textContent=res.reply||d.error||'……';
-      if(d.ok)loadEconomy();
-    }catch(e){$('ask-reply').textContent='……'}
-  });
-  b('outing-go',async()=>{
-    try{
-      const r=await fetch(API+'/api/life/outing',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({action:'start',scene:$('outing-scene').value||'river'})});
-      const d=await r.json();
-      $('outing-status').textContent=d.ok?('散心中 · '+(d.result.name||'')):(d.error||'去不了');
-      if(d.ok)loadEconomy();
-    }catch(e){$('outing-status').textContent='去不了'}
-  });
-  b('outing-back',async()=>{
-    try{
-      const r=await fetch(API+'/api/life/outing',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({action:'end'})});
-      const d=await r.json();
-      $('outing-status').textContent=d.ok?((d.result.gift?'带回了'+d.result.gift+'。':'回来了。')):(d.error||'');
-      if(d.ok)loadEconomy();
-    }catch(e){$('outing-status').textContent='联系不上'}
-  });
+    +lifeCard('在忙吗',{text:st.outing?('散心·'+(st.outing.scene_name||'')):(st.work&&st.work.name)||'空闲',special:!!(st.outing||st.work)})
+    +lifeCard('手头',{text:'¥'+Number(st.money||0).toFixed(1),special:st.money<10});
 }
 async function load(){
   // 首次打开/切角色后数据可能还没就绪（如 /api/daily 懒生成要几秒），
@@ -574,7 +443,7 @@ async function load(){
     lifeCard('困倦',life.sleep_feel)+    lifeCard('精力',{text:state.energy<30?'有点撑不住':state.energy<60?'还算够用':'精神还行',special:state.energy<30})+
     lifeCard('疲倦',{text:state.fatigue>70?'有点累了':state.fatigue>40?'稍微有点乏':'还好',special:state.fatigue>70})+
     lifeCard('睡眠',{text:state.sleep_state==='asleep'?'睡梦里':state.sleep_state==='napping'?'眯一会儿':state.sleep_state==='drowsy'?'有点困':'醒着',special:state.sleep_state!=='awake'});
-  loadEconomy();
+  loadMiniLife();
   const items=(daily.items||[]).slice().sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
   const nm=nowMinute();
   const current=currentItemOf(items,nm); // F-P1-12
@@ -695,21 +564,8 @@ document.querySelectorAll('.tabs button').forEach(btn=>{
   };
 });
 $('btn-refresh-top').onclick=load;
-bindEconomy();
-if (window.petAPI && window.petAPI.onGotoShop) {
-  window.petAPI.onGotoShop(() => {
-    const tab = document.querySelector('.tabs button[data-view="view-overview"]');
-    if (tab) tab.click();
-    setTimeout(() => {
-      const sec = $('life-section');
-      if (!sec) return;
-      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      sec.style.transition = 'box-shadow .4s';
-      sec.style.boxShadow = '0 0 0 3px var(--accent)';
-      setTimeout(() => { sec.style.boxShadow = ''; }, 1800);
-      const q = $('shop-q'); if (q) q.focus();
-    }, 350);
-  });
+if (window.petAPI && window.petAPI.openLife) {
+  $('btn-open-life').onclick = () => window.petAPI.openLife();
 }
 $('btn-open-observation').onclick=()=>{
   const tab=document.querySelector('.tabs button[data-view="view-observation"]');

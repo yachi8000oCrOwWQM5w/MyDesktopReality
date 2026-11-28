@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000">
+<title>生活面板</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:13px/1.6 var(--font);color:var(--text);background:var(--bg)}
+body{display:flex;flex-direction:column;padding:16px 20px;gap:12px}
+h1{font-size:18px;margin:0} .sub{color:var(--text-secondary);font-size:12px}
+.top{display:flex;align-items:baseline;gap:12px}
+.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);padding-bottom:0}
+.tabs button{border:0;background:transparent;color:var(--text-secondary);padding:8px 16px;cursor:pointer;font:inherit;border-bottom:2px solid transparent}
+.tabs button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+.view{display:none;flex:1;overflow:auto;padding:12px 2px} .view.on{display:block}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:14px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surface-solid)}
+.stat .k{font-size:11px;color:var(--text-secondary)} .stat .v{font-size:14px;font-weight:600;margin-top:4px}
+.stat.special{background:var(--accent-soft);border-color:var(--accent)} .stat.special .v{color:var(--accent-strong)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+button,select,input{font:inherit;color:var(--text)}
+button{border:1px solid var(--line);background:var(--surface-solid);border-radius:8px;padding:7px 13px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+select,input[type=number],input[type=search]{padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:var(--surface-solid);color:var(--text)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:9px}
+.item{border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:var(--surface-solid);display:flex;flex-direction:column;gap:5px}
+.item .nm{font-size:14px;font-weight:600} .item .ds{font-size:11px;color:var(--text-secondary);flex:1}
+.item .pr{font-size:11px;color:var(--accent)} .item button{padding:4px 8px;font-size:11px}
+.cats{display:flex;gap:5px;flex-wrap:wrap} .cats button{padding:4px 9px;font-size:11px}
+.pager{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:12px;color:var(--text-secondary)}
+.msg{font-size:12px;color:var(--accent);min-height:18px}
+.note{font-size:11px;color:var(--text-secondary);line-height:1.7}
+</style>
+</head><body>
+<div class="top"><div><h1>生活面板</h1><div class="sub">打工、散心、商店、背包——和她一同经历每一天</div></div></div>
+<div class="stats" id="stats"></div>
+<div class="tabs">
+  <button data-v="act" class="on">行动</button>
+  <button data-v="shop">商店</button>
+  <button data-v="bag">背包</button>
+  <button data-v="ask">要钱</button>
+</div>
+
+<div class="view on" id="v-act">
+  <h3 style="margin:4px 0 8px">打工</h3>
+  <div class="row">
+    <select id="workScene"><option value="class">教室上课</option><option value="cafe">咖啡厅兼职</option><option value="show">演出</option></select>
+    <button id="workGo" class="primary">去打工</button><button id="workEnd">收工</button>
+  </div>
+  <h3 style="margin:18px 0 8px">休息</h3>
+  <div class="row"><button id="sleepGo">休息</button><button id="wakeGo">叫醒</button><span class="msg" id="sleepMsg"></span></div>
+  <h3 style="margin:18px 0 8px">散心</h3>
+  <div class="row">
+    <select id="outingScene">
+      <option value="river">河边</option><option value="park">公园</option><option value="cafe">咖啡厅</option>
+      <option value="bookstore">书店</option><option value="arcade">游戏厅</option>
+      <option value="dance">舞蹈训练室</option><option value="backstage">演唱会舞台</option>
+      <option value="rooftop">天台</option><option value="classroom">教室</option>
+    </select>
+    <button id="outingGo" class="primary">去散散心</button><button id="outingBack">叫她回来</button>
+    <span class="msg" id="outingMsg"></span>
+  </div>
+  <p class="note">散心不花钱、不扣精力，只是换个地方待一会儿。回来时可能带一件小纪念物。</p>
+</div>
+
+<div class="view" id="v-shop">
+  <div class="row">
+    <input id="shopQ" type="search" placeholder="搜名字或说明…" style="flex:1;min-width:140px">
+    <span class="cats" id="shopCats"></span>
+  </div>
+  <div class="grid" id="shopGrid"></div>
+  <div class="pager"><button id="shopPrev">上一页</button><span id="shopPage"></span><button id="shopNext">下一页</button></div>
+  <div class="msg" id="shopMsg"></div>
+</div>
+
+<div class="view" id="v-bag">
+  <div class="grid" id="bagGrid"></div>
+  <p class="note" style="margin-top:12px">点「用掉」会真的生效：吃的回精力、药回健康，并写进她的记忆。</p>
+  <div class="msg" id="bagMsg"></div>
+</div>
+
+<div class="view" id="v-ask">
+  <div class="row"><span>向她要</span><input id="askAmount" type="number" min="1" max="50" value="10"><button id="askGo" class="primary">开口</button></div>
+  <p class="note">她手头宽裕、心情好时才会给；累了或不方便会温柔地拒绝。不会凭空变钱。</p>
+  <div class="msg" id="askMsg"></div>
+</div>
+<script src="life.js"></script>
+</body></html>
