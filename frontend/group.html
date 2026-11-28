@@ -147,6 +147,15 @@ button{font:inherit;color:var(--text);background:transparent;border:0;cursor:poi
     <div id="brand"><b>25時、Nightcordで。</b><small>Nightcord 语音频道 · 五人在</small></div>
     <div id="roster"></div>
     <div id="sideFoot">
+      <select id="sceneSelect" title="手动切换场景背景（跟随=按散心自动）" style="width:100%;margin-bottom:8px;padding:6px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--text);font-size:12px">
+        <option value="">跟随散心场景</option>
+        <option value="living">客厅</option><option value="bedroom">卧室</option>
+        <option value="park">公园</option><option value="cafe">咖啡厅</option>
+        <option value="library">图书馆</option><option value="arcade">游戏厅</option>
+        <option value="amusement">游乐园</option><option value="dance">舞蹈训练室</option>
+        <option value="backstage">演唱会舞台</option><option value="rooftop">天台</option>
+        <option value="classroom">教室</option>
+      </select>
       <button id="newChannel" class="primaryEntry">+ 新建频道</button>
       <button id="openTools" class="primaryEntry">工具与设置 <span style="float:right;color:var(--text-tertiary)" id="toolsArrow">▸</span></button>
       <div id="toolPanel">

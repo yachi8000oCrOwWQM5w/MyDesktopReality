@@ -131,6 +131,40 @@ if (window.petAPI && window.petAPI.avatars) {
   loadCustomAvatars();
 }
 
+/* ---------- 场景背景：手动选择 or 跟随散心 ---------- */
+let manualScene = '';
+try { manualScene = localStorage.getItem('gpScene') || ''; } catch (e) {}
+function applySceneBg() {
+  const bg = $('scene-bg');
+  if (!bg) return;
+  let key = manualScene;
+  if (!key) {
+    const outing = Object.values(memberStates).find((v) => v && typeof v === 'object' && v.scene);
+    if (outing && outing.scene) {
+      const sceneMap = { river:'park', park:'park', cafe:'cafe', bookstore:'library', arcade:'arcade',
+        dance:'dance', backstage:'backstage', rooftop:'rooftop', classroom:'classroom' };
+      key = sceneMap[outing.scene] || 'park';
+    }
+  }
+  if (key) {
+    bg.style.backgroundImage = 'url("assets/scenes/bg-' + key + '.jpg")';
+    bg.classList.add('on');
+  } else {
+    bg.style.backgroundImage = '';
+    bg.classList.remove('on');
+  }
+  const sel = $('sceneSelect'); if (sel) sel.value = manualScene;
+}
+function bindSceneSelect() {
+  const sel = $('sceneSelect'); if (!sel) return;
+  sel.value = manualScene;
+  sel.onchange = () => {
+    manualScene = sel.value || '';
+    try { localStorage.setItem('gpScene', manualScene); } catch (e) {}
+    applySceneBg();
+  };
+}
+
 /* ---------- 群成员生活状态（打工中/散心中/休息中）---------- */
 let memberStates = {};
 async function refreshMemberStates() {
@@ -138,24 +172,14 @@ async function refreshMemberStates() {
     const r = await fetch(API + '/api/group/member-states');
     if (r.ok) {
       memberStates = await r.json(); renderRoster();
-      // 谁在散心就铺谁的场景背景（散心结束自动恢复）
-      const bg = $('scene-bg');
-      if (bg) {
-        const outing = Object.values(memberStates).find((v) => v && typeof v === 'object' && v.scene);
-        if (outing && outing.scene) {
-          const sceneMap = { river:'park', park:'park', cafe:'cafe', bookstore:'library', arcade:'arcade' };
-          bg.style.backgroundImage = 'url("assets/scenes/bg-' + (sceneMap[outing.scene] || 'park') + '.jpg")';
-          bg.classList.add('on');
-        } else {
-          bg.classList.remove('on');
-        }
-      }
+      // 背景：手动选了就固定；否则跟随散心场景自动切换
+      applySceneBg();
     }
   } catch (e) {}
 }
 // 每 30 秒刷新，首次打开也拉一次
 setInterval(refreshMemberStates, 30000);
-setTimeout(refreshMemberStates, 1200);
+setTimeout(() => { bindSceneSelect(); applySceneBg(); refreshMemberStates(); }, 1200);
 
 /* ---------- 导航：群(左) → 频道/成员(中) ---------- */
 function renderRoster() {

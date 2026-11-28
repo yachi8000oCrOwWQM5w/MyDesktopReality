@@ -192,6 +192,13 @@ main{padding:16px 22px 42px}
         </div>
         <div id="shop-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0"></div>
         <div class="row" style="margin-top:6px">
+          <select id="outing-scene" style="max-width:120px">
+            <option value="river">河边</option><option value="park">公园</option>
+            <option value="cafe">咖啡厅</option><option value="bookstore">书店</option>
+            <option value="arcade">游戏厅</option><option value="dance">舞蹈训练室</option>
+            <option value="backstage">演唱会舞台</option><option value="rooftop">天台</option>
+            <option value="classroom">教室</option>
+          </select>
           <button id="outing-go" type="button">去散散心…</button>
           <button id="outing-back" type="button">叫她回来</button>
           <span class="hint" id="outing-status"></span>
@@ -533,7 +540,7 @@ function bindEconomy(){
   b('outing-go',async()=>{
     try{
       const r=await fetch(API+'/api/life/outing',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({action:'start',scene:'river'})});
+        body:JSON.stringify({action:'start',scene:$('outing-scene').value||'river'})});
       const d=await r.json();
       $('outing-status').textContent=d.ok?('散心中 · '+(d.result.name||'')):(d.error||'去不了');
       if(d.ok)loadEconomy();

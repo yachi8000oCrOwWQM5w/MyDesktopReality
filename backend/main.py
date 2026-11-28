@@ -195,6 +195,8 @@ def _load_recent_history() -> list[dict[str, str]]:
             # NEW-B-2: 过滤测试污染（仅限明确的测试标记）
             if any(word in _text for word in _noise):
                 continue
+            if str(_row['mode'] or 'chat') == 'reality':
+                _text = '【当时在外面散心】' + _text
             items.append({
                 'role': 'user' if _row['speaker'] == 'user' else 'assistant',
                 'content': _text
@@ -2845,7 +2847,10 @@ def _life_record(text: str, mood: str = '', mode: str = '') -> None:
     if not text:
         return
     stored = text
-    history.append({"role": "assistant", "content": stored})
+    # DB 存原文，mode 列单独标记场景；只有喂给 LLM 的内存 history 需要加"当时在外面"前缀，
+    # 否则重启重建 history 时会重复加标记。
+    history.append({"role": "assistant",
+                    "content": ('【当时在外面散心】' if mode == 'reality' else '') + stored})
     del history[:-2 * _history_limit()]
     try:
         with memory_store.connect() as connection:
