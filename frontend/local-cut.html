@@ -3,7 +3,24 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' file: blob:; img-src 'self' data:">
 <link rel="stylesheet" href="theme.css">
 </head><body class="mz-editor">
-<div class="top"><div class="mz-head"><div class="mz-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 11.5 4.6 7.3c-1-.6-2.4.1-2.4 1.3v5.8c0 1.2 1.4 1.9 2.4 1.3L12 11.5Zm0 0 7.4-4.2c1-.6 2.4.1 2.4 1.3v5.8c0 1.2-1.4 1.9-2.4 1.3L12 11.5Z" fill="rgba(255,255,255,.28)"/><circle cx="12" cy="11.5" r="2.1" fill="currentColor" stroke="none"/><path d="m10.6 13.4-2.1 6.4M13.4 13.4l2.1 6.4"/></svg></div><div><h1>她的视频剪辑</h1><div class="sub">先选素材，再告诉我想剪成什么样。</div></div></div><span class="badge">Amia · Video Room</span></div>
+<div class="top"><div class="mz-head"><div class="mz-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 11.5 4.6 7.3c-1-.6-2.4.1-2.4 1.3v5.8c0 1.2 1.4 1.9 2.4 1.3L12 11.5Zm0 0 7.4-4.2c1-.6 2.4.1 2.4 1.3v5.8c0 1.2-1.4 1.9-2.4 1.3L12 11.5Z" fill="rgba(255,255,255,.28)"/><circle cx="12" cy="11.5" r="2.1" fill="currentColor" stroke="none"/><path d="m10.6 13.4-2.1 6.4M13.4 13.4l2.1 6.4"/></svg></div><div><h1>她的视频剪辑</h1><div class="sub">先选素材，再告诉我想剪成什么样。</div></div></div><span class="badge" style="display:flex;align-items:center;gap:8px">Amia · Video Room
+  <span class="help-wrap" tabindex="0" title="需要 FFmpeg" aria-label="FFmpeg 安装说明">
+    <span class="help-q">?</span>
+    <span class="help-pop">本地剪辑需要 <b>FFmpeg</b>（含 ffprobe）。<br>
+      安装：命令行执行 <code>winget install Gyan.FFmpeg</code>，<br>
+      或下载后把 ffmpeg.exe / ffprobe.exe 放进 <code>frontend/bin/</code>，<br>
+      也可设置环境变量 <code>PET_FFMPEG_DIR</code> 指向该目录。<br>
+      <span style="opacity:.75">没装的话只能生成方案，点「导出」会提示找不到 FFmpeg。</span>
+    </span>
+  </span>
+</span></div>
+<style>
+.help-wrap{position:relative;display:inline-flex;align-items:center;cursor:help}
+.help-q{width:18px;height:18px;border-radius:50%;border:1.5px solid #a88f9b;color:#a88f9b;font-size:12px;line-height:15px;text-align:center;font-weight:700}
+.help-wrap:hover .help-pop,.help-wrap:focus .help-pop{display:block}
+.help-pop{display:none;position:absolute;right:0;top:26px;width:330px;padding:12px 14px;background:#fff;border:1px solid #f2d1df;border-radius:10px;box-shadow:0 6px 24px rgba(80,40,60,.16);z-index:50;color:#563241;font-size:12px;line-height:1.7;white-space:normal}
+.help-pop code{background:#f6eef2;padding:1px 5px;border-radius:4px;font-size:11px}
+</style>
 <div class="grid"><div>
 <section class="card"><h2><span class="step">01</span>准备素材</h2><div class="buttons"><button id="import" class="primary">导入视频 / 配乐</button><button id="load">打开工程</button></div><div id="assets" class="sub">还没有素材。支持多个视频和可选配乐。</div><video id="source" controls preload="metadata"></video></section>
 <section class="card"><h2><span class="step">02</span>告诉我你的想法</h2><label for="prompt">剪辑要求</label><textarea id="prompt" rows="6" maxlength="4000" placeholder="例如：取第一个视频的第2至6秒，再接第二个视频的前3秒。竖屏，原声小一点，配上导入的音乐。"></textarea><p class="sub">目前依据素材名称、时长、尺寸和你的描述安排剪辑，不会自动辨认画面中的事件或对白。支持裁切、排序、横竖比例、每段淡入淡出和音量调整。</p><div class="buttons"><button id="generate" class="primary">让她生成方案</button><button id="manual">手动建立方案</button></div><div class="sub" style="margin-top:10px">使用桌宠设置中的聊天模型。只发送素材信息与文字要求，视频在本机处理。</div></section>

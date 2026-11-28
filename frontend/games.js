@@ -301,10 +301,13 @@
     acts.innerHTML = '';
     const mk = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; acts.appendChild(b); };
     if (!spectate && currentName() === '你') {
-      mk('出牌', () => {
+      const doPlay = () => {
         const idx = Array.from(area.querySelectorAll('.card-mini.sel')).map((e) => +e.dataset.i);
         if (idx.length) apply({ type: 'play', cards: idx }, '你');
-      });
+      };
+      mk('出牌', doPlay);
+      // 选好牌后，双击游戏区空白处也能出牌（避免鼠标来回跑）
+      area.ondblclick = (ev) => { if (!ev.target.closest('.card-mini')) doPlay(); };
       mk('不出', () => apply({ type: 'pass' }, '你'));
       mk('提示', () => {
         try {
