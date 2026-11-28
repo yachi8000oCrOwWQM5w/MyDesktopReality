@@ -667,6 +667,13 @@ def role_set(payload: dict[str, Any]) -> Any:
         if not role_data.safe_role_id(rid):
             return {"ok": False, "error": "无效的角色 id"}
         active = role_data.set_active_role(rid)
+        # 人格/音色也要跟着切：此前只切数据目录，出现"真冬的记忆 + 奏的人格 + 奏的声音"。
+        # 和 /api/characters/switch 保持同一套语义（角色包自带的 persona/voice）。
+        try:
+            character_store.apply_to_config(CFG, rid)
+            save_config()
+        except Exception as exc:
+            log_error('切角色同步人格', str(exc))
         memory_store.init_db()   # 新角色目录可能是空库，先建表
         _reload_role_state()  # NEW-B-3: 对话窗口 + proactive 内存状态一并切到新角色，避免串台
         return {"ok": True, "role": active}
@@ -2119,6 +2126,10 @@ def group_chat(payload: dict[str, Any]) -> Any:
             lines_personal = lines
         for cid in set(l['who'] for l in lines_personal):
             try:
+                # 群聊里的真实发言也推进该角色的生命状态（此前只有单聊会推进，
+                # 导致"群里聊一小时，好感精力全不变"——像两个不同的人）。
+                # 写到该角色自己的 state.json，不影响当前角色。
+                companion_state.on_interaction_for(cid, 'calm')
                 with memory_store.connect_for(cid) as connection:
                     # 未激活角色的库可能还没建表，先幂等初始化，否则 INSERT 静默丢失
                     memory_store.init_db(connection)

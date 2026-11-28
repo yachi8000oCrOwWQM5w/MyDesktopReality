@@ -111,6 +111,27 @@ def load() -> dict[str, Any]:
         return dict(DEFAULT_STATE)
 
 
+def save_for(state: dict[str, Any], role_id: str | None = None) -> None:
+    """写指定角色的状态（群聊里给非当前角色推进状态时用）。"""
+    if not role_id:
+        save(state)
+        return
+    try:
+        from role_data import role_path
+        p = role_path('state.json', role_id)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+    except Exception:
+        pass
+
+
+def on_interaction_for(role_id: str, mood: str) -> None:
+    """群聊里某角色发言后推进其状态（不切当前角色）。"""
+    st = load_for(role_id)
+    on_interaction(st, mood, do_save=False)
+    save_for(st, role_id)
+
+
 def load_for(role_id: str | None = None) -> dict[str, Any]:
     """读指定角色的状态（群聊要给每个在场成员注入状态，不能只读当前角色）。"""
     if not role_id:
@@ -276,8 +297,8 @@ def apply_affection(state: dict[str, Any], delta: int, reason: str) -> dict[str,
     return state
 
 
-def on_interaction(state: dict[str, Any], mood: str) -> dict[str, Any]:
-    """每轮对话更新状态。"""
+def on_interaction(state: dict[str, Any], mood: str, do_save: bool = True) -> dict[str, Any]:
+    """每轮对话更新状态。do_save=False 时由调用方写指定角色文件（群聊用）。"""
     decay(state)
     delta = MOOD_DELTA.get(mood, 0.0)
     # B-P2-4: 同上，脏数据不能让整轮 on_interaction 抛错
@@ -312,7 +333,8 @@ def on_interaction(state: dict[str, Any], mood: str) -> dict[str, Any]:
     else:
         state['sleep_state'] = 'awake'
     state['last_interaction'] = time.time()
-    save(state)
+    if do_save:
+        save(state)
     return state
 
 
@@ -429,7 +451,9 @@ def start_work(state: dict[str, Any], scene: str) -> dict[str, Any]:
         return {'ok': False, 'error': '没有这个场景'}
     if state.get('work'):
         return {'ok': False, 'error': '已经在忙了'}
-    if state.get('sleep_state') == 'asleep':
+    if state.get('outing'):
+        return {'ok': False, 'error': '她还在外面散心，先叫回来'}
+    if state.get('sleep_state') in ('asleep', 'napping'):
         return {'ok': False, 'error': '还在休息'}
     if _num(state.get('energy')) < 20:
         return {'ok': False, 'error': '精力不够，先歇会儿'}
@@ -465,10 +489,14 @@ def settle_work(state: dict[str, Any]) -> dict[str, Any]:
 def start_sleep(state: dict[str, Any]) -> dict[str, Any]:
     if state.get('sleep_state') in ('asleep', 'napping'):
         return {'ok': False, 'error': '已经睡着了'}
+    # 睡前先把进行中的活结算，别吞掉已经干了的工资（群聊里报告的问题）
+    if state.get('work'):
+        try: settle_work(state)
+        except Exception: state['work'] = None
+    state['outing'] = None   # 散心中也不能直接睡
     state['sleep_state'] = 'asleep'
     state['manual_sleep'] = True   # 手动睡的不会被自动逻辑在白天唤醒
     state['last_sleep'] = time.time()
-    state['work'] = None
     save(state)
     return {'ok': True}
 
