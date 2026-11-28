@@ -59,9 +59,10 @@ def _init_schema(connection: sqlite3.Connection) -> None:
             summarized INTEGER DEFAULT 0,
             mood TEXT DEFAULT '',
             affection TEXT DEFAULT '',
-            voice_id TEXT DEFAULT '',
-            cache_key TEXT DEFAULT ''
-        );
+                voice_id TEXT DEFAULT '',
+                cache_key TEXT DEFAULT '',
+                mode TEXT DEFAULT 'chat'
+            );
         CREATE TABLE IF NOT EXISTS assertions (
             id TEXT PRIMARY KEY,
             kind TEXT NOT NULL,
@@ -97,9 +98,10 @@ def _init_schema(connection: sqlite3.Connection) -> None:
     for column, definition in [
         ('mood', "TEXT DEFAULT ''"),
         ('affection', "TEXT DEFAULT ''"),
-        ('voice_id', "TEXT DEFAULT ''"),
-        ('cache_key', "TEXT DEFAULT ''")
-    ]:
+            ('voice_id', "TEXT DEFAULT ''"),
+            ('cache_key', "TEXT DEFAULT ''"),
+            ('mode', "TEXT DEFAULT 'chat'")
+        ]:
         if column not in tl_cols:
             connection.execute('ALTER TABLE timeline ADD COLUMN ' + column + ' ' + definition)
 

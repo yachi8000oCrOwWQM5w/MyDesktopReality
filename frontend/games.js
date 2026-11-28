@@ -20,9 +20,11 @@
   /* ---------- 音效：Web Audio 本地合成，不依赖外部文件 ---------- */
   let audioCtx = null;
   let soundOn = true;
+  let voiceOn = false;   // 角色语音默认关：用户可自行打开，避免突然出声
   let volume = 0.35;
   try {
     soundOn = localStorage.getItem('mgSound') !== '0';
+    voiceOn = localStorage.getItem('mgGameVoice') === '1';   // 默认关
     volume = Math.max(0, Math.min(1, Number(localStorage.getItem('mgVolume') || 0.35)));
   } catch (e) {}
   function tone(freq, dur, type, gain) {
@@ -160,6 +162,27 @@
     }).catch(() => {});
   }
 
+  // 按指定角色的音色播一句台词。voice_id 来自后端 /api/game/talk（该角色自己的音色）。
+  async function speakGameLine(voiceId, text) {
+    if (!voiceOn || !voiceId || !text || !allowTalk) return;
+    let url = '';
+    try {
+      const r = await fetch('http://127.0.0.1:8000/api/tts', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: String(text).slice(0, 80), voice: voiceId })
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.audio_base64) url = 'data:audio/mpeg;base64,' + d.audio_base64;
+    } catch (e) { return; }
+    if (!url) return;
+    try {
+      const audio = new Audio(url);
+      audio.volume = 0.8;
+      await audio.play();
+    } catch (e) {}
+  }
+
   // 让角色自己决定要不要就刚才这一步说句话（不写记忆、不进正式聊天记录）
   async function maybeTalk(who, events) {
     if (!allowTalk || !who || who === '你' || who.indexOf('临时玩家') === 0 || talkBusy) return;
@@ -175,6 +198,8 @@
       if (d.text) {
         addLog(who + '「' + d.text + '」');
         rememberTalk(who + '：' + d.text, 'her');
+        // 按发言者自己的音色播台词（此前只写日志、不配音；也不会拿当前角色音色代说）
+        speakGameLine(d.voice_id || '', d.ja || d.text);
       }
     } catch (e) {}
     finally { talkBusy = false; }
@@ -382,6 +407,10 @@
     });
     $('chk-talk').addEventListener('change', (e) => { allowTalk = !!e.target.checked; });
     $('sel-speed').addEventListener('change', (e) => { speed = Number(e.target.value) || 900; });
+    $('chk-gamevoice').addEventListener('change', (e) => {
+      voiceOn = !!e.target.checked;
+      try { localStorage.setItem('mgGameVoice', voiceOn ? '1' : '0'); } catch (er) {}
+    });
     $('chk-sound').addEventListener('change', (e) => {
       soundOn = !!e.target.checked;
       try { localStorage.setItem('mgSound', soundOn ? '1' : '0'); } catch (er) {}
@@ -393,6 +422,7 @@
     // 恢复上次的音效设置到控件
     try {
       $('chk-sound').checked = soundOn;
+      $('chk-gamevoice').checked = voiceOn;
       $('rng-volume').value = Math.round(volume * 100);
     } catch (e) {}
     $('sel-game').addEventListener('change', updateLobbyStatus);

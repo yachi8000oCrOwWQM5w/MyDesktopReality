@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' http://127.0.0.1:8000" />
 <title>小游戏</title>
 <style>
   :root { --bg:#f7f4f0; --surface:#fffdfb; --text:#2c2a2e; --muted:#7a756f; --line:#e6e0d8;
@@ -81,6 +81,7 @@
       <label style="min-width:auto">AI 速度 <select id="sel-speed">
         <option value="550">快</option><option value="900" selected>中</option><option value="1800">慢</option>
       </select></label>
+      <label style="min-width:auto"><input type="checkbox" id="chk-gamevoice"> 角色语音（用各自音色念台词，默认关）</label>
       <label style="min-width:auto"><input type="checkbox" id="chk-sound" checked> 音效</label>
       <label style="min-width:auto">音量 <input type="range" id="rng-volume" min="0" max="100" value="35" style="width:70px"></label>
     </div>

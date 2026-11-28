@@ -48,6 +48,7 @@ function highlight(text) {
 
 function filters() {
   return { q: $('q').value.trim(), source: $('f-source').value,
+    mode: $('f-mode') ? $('f-mode').value : '',
     from: $('f-from').value, to: $('f-to').value, voice: $('f-voice').checked ? '1' : '0' };
 }
 
@@ -55,7 +56,7 @@ async function load(append = false) {
   const f = filters();
   keyword = f.q;
   if (!append) offset = 0;
-  const qs = new URLSearchParams({ q: f.q, source: f.source, date_from: f.from,
+  const qs = new URLSearchParams({ q: f.q, source: f.source, mode: f.mode || '', date_from: f.from,
     date_to: f.to, voice_only: f.voice, limit: '50', offset: String(offset) });
   try {
     const r = await fetch(API + '/api/chatlog?' + qs);
@@ -164,7 +165,7 @@ async function handleOp(btn) {
     saveFavs(); render();
   } else if (act === 'locate') {
     switchView('all');
-    $('q').value = ''; $('f-source').value = ''; $('f-voice').checked = false;
+    $('q').value = ''; $('f-source').value = ''; if($('f-mode'))$('f-mode').value=''; $('f-voice').checked = false;
     await load();
     const el = document.querySelector('.entry[data-id="' + id + '"]');
     if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.outline = '2px solid #e67e22'; }
@@ -234,7 +235,7 @@ function toggleSelect(on) {
 function bind() {
   $('search').onclick = () => load();
   $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); });
-  $('all').onclick = () => { $('q').value = ''; $('f-source').value = ''; $('f-from').value = ''; $('f-to').value = ''; $('f-voice').checked = false; load(); };
+  $('all').onclick = () => { $('q').value = ''; $('f-source').value = ''; if($('f-mode'))$('f-mode').value=''; $('f-from').value = ''; $('f-to').value = ''; $('f-voice').checked = false; load(); };
   $('f-apply').onclick = () => load();
   $('more').onclick = () => load(true);
   $('tab-all').onclick = () => switchView('all');

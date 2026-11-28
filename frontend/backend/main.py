@@ -184,7 +184,8 @@ def _load_recent_history() -> list[dict[str, str]]:
     try:
         with memory_store.connect() as _connection:
             _rows = _connection.execute(
-                'SELECT speaker, text FROM timeline ORDER BY id DESC LIMIT 24'
+                "SELECT speaker, text, source, mode FROM timeline "
+                "WHERE source != 'group_index' ORDER BY id DESC LIMIT 24"
             ).fetchall()
         # NEW-B-2: 只过滤真正的测试标记；「考试/复习/数据结构」是学生陪伴场景的核心真实话题，
         # 全量包含匹配会把整条历史丢掉，重启后上下文断片。过期日程交给 recall 的归档逻辑处理。
@@ -2570,10 +2571,10 @@ def life_outing(payload: dict[str, Any]) -> Any:
         return JSONResponse(status_code=400, content=result)
     # 写进记忆：她散心/回来这件事要能被后续对话想起来（原包只写插件日志，我们补上）
     if action == 'start':
-        _life_record('（去了' + str(result.get('name') or '') + '散心。）' + str(result.get('line') or ''), 'soft')
+        _life_record('（去了' + str(result.get('name') or '') + '散心。）' + str(result.get('line') or ''), 'soft', 'reality')
     else:
         _life_record('（散心回来了。）' + str(result.get('line') or '')
-                     + ('还带回了' + str(result.get('gift')) + '。' if result.get('gift') else ''), 'soft')
+                     + ('还带回了' + str(result.get('gift')) + '。' if result.get('gift') else ''), 'soft', 'reality')
     return {"ok": True, "result": result, "snapshot": companion_state.life_snapshot(st)}
 
 
@@ -2655,7 +2656,7 @@ def memory_status() -> Any:
 @app.get("/api/chatlog")
 def chatlog(q: str = '', limit: int = 50, offset: int = 0,
             source: str = '', date_from: str = '', date_to: str = '',
-            voice_only: str = '') -> Any:
+            voice_only: str = '', mode: str = '') -> Any:
     """聊天记录查询页：只读 timeline，支持关键词/类型/日期/语音筛选 + 分页。"""
     try:
         keyword = str(q or '').strip()[:100]
@@ -2666,6 +2667,8 @@ def chatlog(q: str = '', limit: int = 50, offset: int = 0,
             where.append('text LIKE ?'); args.append('%' + keyword + '%')
         if source:
             where.append('source = ?'); args.append(str(source)[:20])
+        if mode:
+            where.append('mode = ?'); args.append(str(mode)[:20])
         if date_from:
             where.append('substr(at,1,10) >= ?'); args.append(str(date_from)[:10])
         if date_to:
@@ -2676,7 +2679,7 @@ def chatlog(q: str = '', limit: int = 50, offset: int = 0,
         with memory_store.connect() as connection:
             total = connection.execute('SELECT COUNT(*) FROM timeline' + clause, args).fetchone()[0]
             rows = connection.execute(
-                'SELECT id, at, speaker, text, source, mood, affection, voice_id, cache_key FROM timeline'
+                'SELECT id, at, speaker, text, source, mood, affection, voice_id, cache_key, mode FROM timeline'
                 + clause + ' ORDER BY id DESC LIMIT ? OFFSET ?', args + [count, off]
             ).fetchall()
         return {"items": [dict(row) for row in rows], "keyword": keyword,
@@ -2717,7 +2720,7 @@ def memory_timeline(limit: int = 30) -> Any:
     try:
         with memory_store.connect() as connection:
             rows = connection.execute(
-                'SELECT id, at, speaker, text, source, mood, affection, voice_id, cache_key FROM timeline ORDER BY id DESC LIMIT ?',
+                'SELECT id, at, speaker, text, source, mood, affection, voice_id, cache_key, mode FROM timeline ORDER BY id DESC LIMIT ?',
                 (max(1, min(100, int(limit or 30))),)
             ).fetchall()
         return {"items": [dict(row) for row in rows]}
@@ -2775,22 +2778,38 @@ def game_talk(payload: dict[str, Any]) -> Any:
         '你只在真的忍不住时才说一句很短的话（惊讶、得意、安慰、调侃都行），'
         '觉得没必要就说「不说」。用你自己的口吻，不超过25个字，不要括号动作，不要解释。'
     )
+    # 按发言角色取人设与音色：此前一律用当前角色 persona（"真冬说话却是奏的口吻"）。
+    char = character_store.get(who) or {}
+    who_persona = str(char.get('persona', '') or '').replace('{name}', str(CFG.get('user_name', '') or '你'))
+    if not who_persona:
+        who_persona = persona_text()
+    voice = str(char.get('voice', '') or '')
+    system += '\n只输出一个 JSON 对象：{"text":"中文台词","ja":"自然日语"}；不想说就输出 {"text":""}。'
     messages = [
-        {"role": "system", "content": persona_text()},
+        {"role": "system", "content": who_persona[:900]},
         {"role": "system", "content": system},
         {"role": "user", "content": situation},
     ]
     try:
         raw = call_chat(provider_store.get(CFG, 'llm'), messages, timeout=15,
-                        max_tokens=80, cost_kind='chat').strip()
+                        max_tokens=140, cost_kind='chat').strip()
     except Exception as exc:
         log_error('游戏台词', str(exc))
         return {"text": ""}
+    text, ja = '', ''
+    try:
+        obj = json.loads(raw)
+        if isinstance(obj, dict):
+            text = str(obj.get('text') or '')
+            ja = str(obj.get('ja') or '')
+    except Exception:
+        text = raw
     # 清洗：去引号/首尾空白；明确表示"不说"的直接吞掉
-    raw = raw.strip().strip('"「」').strip()
-    if not raw or '不说' in raw or raw in ('…', '...', '。'):
+    text = text.strip().strip('"「」').strip()
+    ja = ja.strip().strip('"「」').strip()
+    if not text or '不说' in text or text in ('…', '...', '。'):
         return {"text": ""}
-    return {"text": raw[:60]}
+    return {"text": text[:60], "ja": ja[:80], "who": who, "voice_id": voice}
 
 
 @app.post("/api/say/record")
@@ -2818,9 +2837,10 @@ def say_record(payload: dict[str, Any]) -> Any:
         return JSONResponse(status_code=500, content={"error": str(exc)})
 
 
-def _life_record(text: str, mood: str = '') -> None:
+def _life_record(text: str, mood: str = '', mode: str = '') -> None:
     """把生活事件写进 timeline（source=life）和滚动历史，让 AI 后续能想起来。
-    只写她自己说的话，不伪造用户输入；不配音、不弹气泡，由调用方决定。"""
+    只写她自己说的话，不伪造用户输入；不配音、不弹气泡，由调用方决定。
+    mode 标记当下是普通陪伴还是散心/现实场景，供按模式召回使用。"""
     text = str(text or '').strip()[:200]
     if not text:
         return
@@ -2830,8 +2850,8 @@ def _life_record(text: str, mood: str = '') -> None:
     try:
         with memory_store.connect() as connection:
             connection.execute(
-                'INSERT INTO timeline (at, speaker, text, source, mood) VALUES (?, ?, ?, ?, ?)',
-                (now_text(), 'her', stored, 'life', mood[:40])
+                'INSERT INTO timeline (at, speaker, text, source, mood, mode) VALUES (?, ?, ?, ?, ?, ?)',
+                (now_text(), 'her', stored, 'life', mood[:40], str(mode or 'chat')[:20])
             )
     except Exception as exc:
         log_error('生活事件写入记忆', str(exc))
