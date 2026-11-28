@@ -21,6 +21,8 @@ const groupAvatars = require('./group-avatars');
 const characterPacks = require('./character-packs');
 const synthHost = require('./synth-host');
 const coverHost = require('./cover-host');
+const localCutHost = require('./local-cut-host');
+const danceHost = require('./dance-host');
 const lyricsHost = require('./lyrics-host');
 // 实际的数据根目录：用户可在设置里改（默认仍是 userData）
 const DATA_ROOT = dataDir.resolve();
@@ -262,6 +264,8 @@ let videoHost = null;   // 瑞希的视频工坊
 let musicHostRef = null;  // 奏的作曲/乐谱工作台
 let synthHostRef = null;  // 手写简谱 / 五线谱合成器
 let coverHostRef = null;  // AI 翻唱窗口
+let localCutRef = null;   // 本地视频剪辑窗口
+let danceRef = null;      // 编舞面板
 let lyricsHostRef = null; // 根据曲子写歌词
 const dnd = new Dnd();
 
@@ -858,6 +862,7 @@ function buildTrayMenu() {
       { label: '电吉他…（写谱 / 弹奏 / 导出）', click: () => synthHostRef && synthHostRef.openInstrument && synthHostRef.openInstrument('guitar') },
       { label: '贝斯…（写谱 / 弹奏 / 导出）', click: () => synthHostRef && synthHostRef.openInstrument && synthHostRef.openInstrument('bass') },
       { label: '架子鼓…（打谱 / 节拍器 / 导出）', click: () => synthHostRef && synthHostRef.openInstrument && synthHostRef.openInstrument('drum') },
+      { label: '小提琴…（写简谱 / 内置独奏曲 / 导出）', click: () => synthHostRef && synthHostRef.openInstrument && synthHostRef.openInstrument('violin') },
       { type: 'separator' },
       { label: '作曲…（智能写谱 / 合成 / 导出）', click: () => musicHostRef && musicHostRef.open() },
       { label: '写歌词…（分析曲子 / 填词）', click: () => lyricsHostRef && lyricsHostRef.open() },
@@ -865,6 +870,8 @@ function buildTrayMenu() {
       { label: '画室…（文生图 / 图生图 / 曲生图）', click: () => paintHost && paintHost.open() },
       { label: '合奏…（四声部 / 拆谱）', click: () => bandHost.open({ dataRoot: DATA_ROOT, icon: charIcon(winState.character), say: (t, ja) => win && !win.isDestroyed() && win.webContents.send('plugin-say', { text: t, opts: { ja } }) }) },
       { label: 'AI 翻唱…（用她的声音唱，需 MiniMax 音色）', click: () => coverHostRef && coverHostRef.open() },
+      { label: '本地视频剪辑…（裁剪 / 排序 / 配乐，需 FFmpeg）', click: () => localCutRef && localCutRef.open() },
+      { label: '编舞…（一句话编一段舞，她按拍跳）', click: () => danceRef && danceRef.open() },
     ] },
     // 已启用插件直接列在主菜单，不用钻进子菜单找
     ...(pluginHost && pluginHost.activeMenuItems().length ? [
@@ -1139,6 +1146,14 @@ app.whenReady().then(() => {
   });
   // AI 翻唱：启动时注册 IPC，菜单点击/快捷入口才能打开
   coverHostRef = coverHost.setup({ icon: charIcon(winState.character), openSettings: openSettingsFn });
+  // 本地视频剪辑：FFmpeg 外置（环境变量 PET_FFMPEG_DIR 或 bin/），不随包分发
+  localCutRef = localCutHost.setup({
+    getSettings: () => paintConfig.build(DATA_ROOT),
+    onDone: () => {}
+  });
+  // 编舞：用现有 Live2D 模型按拍跳（不搬受限的 PMX 模型）
+  danceRef = danceHost.setup({ icon: charIcon(winState.character),
+    getMainWindow: () => win, say: (t) => win && !win.isDestroyed() && win.webContents.send('plugin-say', { text: t }) });
   initPlugins();
   // 绘名的画室：配置从 DATA_ROOT/config.json 读，密钥不出主进程
   paintHost = setupPaint({

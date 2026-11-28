@@ -200,7 +200,8 @@ function setup({ root, icon, say, onToLyrics }) {
     const conf = {
       guitar: { title: '电吉他合成器', file: 'synth-guitar.html', size: [900, 760] },
       bass:   { title: '贝斯合成器',   file: 'synth-bass.html',   size: [900, 760] },
-      drum:   { title: '架子鼓机 · 节拍器', file: 'drum.html',    size: [960, 820] }
+      drum:   { title: '架子鼓机 · 节拍器', file: 'drum.html',    size: [960, 820] },
+      violin: { title: '小提琴合成器',     file: 'synth-violin.html', size: [900, 760] }
     }[kind];
     if (!conf) return null;
     const existing = instrumentWins.get(kind);

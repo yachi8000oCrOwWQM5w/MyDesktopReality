@@ -35,6 +35,9 @@ contextBridge.exposeInMainWorld('petAPI', {
   openCover: () => {
     ipcRenderer.send('open-cover');
   },
+  openDance: () => ipcRenderer.send('open-dance'),
+  onDancePlay: (cb) => ipcRenderer.on('dance-play', (_e, plan) => cb(plan)),
+  onDanceStop: (cb) => ipcRenderer.on('dance-stop', () => cb()),
   sendPlayerControl: (action) => ipcRenderer.send('player:control', action),
   onPlayerState: (cb) => ipcRenderer.on('player-state-now', (_e, s) => cb(s)),
   outingAction: (action, scene) => ipcRenderer.invoke('outing:action', action, scene),

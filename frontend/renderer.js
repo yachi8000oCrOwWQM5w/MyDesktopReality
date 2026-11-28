@@ -63,6 +63,8 @@ function bubbleUsableHeight() {
 const motionCache = new Map();
 let faceLayer = null;
 let bodyLayer = null;
+// 编舞：跳一段时临时接管身体参数，按 BPM 节拍摆动；播完自动恢复
+let danceState = null;   // { items, bpm, idx, startedAt, beatDur }
 let coreDefaults = {};
 let nextIdleMotion = 0;
 let nextBlinkAt = 0;
@@ -620,6 +622,20 @@ function applyLayers(dt) {
   const bodyValues = bodyLayer ? bodyLayer.update(dt) : {};
   for (const [id, value] of Object.entries(bodyValues)) {
     try { core.setParameterValueById(id, value); } catch (error) {}
+  }
+  // 编舞：按当前舞步和节拍覆盖身体角度（Live2D 伪 3D 舞台）
+  if (danceState) {
+    const t = (performance.now() - danceState.startedAt) / 1000;
+    const speed = 2 * Math.PI * (danceState.bpm / 60);
+    const amp = 18;  // 角度幅度
+    const wave = Math.sin(t * speed);
+    const bounce = Math.abs(Math.sin(t * speed / 2));
+    try {
+      core.setParameterValueById('ParamBodyAngleZ', wave * amp);
+      core.setParameterValueById('ParamAngleZ', wave * amp * 0.5);
+      core.setParameterValueById('ParamBodyAngleX', -bounce * 6);
+      core.setParameterValueById('ParamPositionY', bounce * 4);
+    } catch (e) {}
   }
 
   // 表情按“平静基准 + 强度”混合，不整层覆盖，避免表情像贴上去的面具。
@@ -2248,6 +2264,18 @@ petCanvas.addEventListener('webglcontextrestored', () => {
   }
   if (window.petAPI && window.petAPI.onPlayerState) {
     window.petAPI.onPlayerState((s) => { nowPlaying = s; });
+  }
+  // 编舞：主进程发来舞单后按拍驱动身体；每段 beats × (60/bpm) 秒，播完自动恢复
+  if (window.petAPI && window.petAPI.onDancePlay) {
+    window.petAPI.onDancePlay((plan) => {
+      if (!plan || !Array.isArray(plan.items) || !plan.items.length) return;
+      const bpm = Math.max(60, Math.min(180, Number(plan.bpm) || 120));
+      const totalMs = plan.items.reduce((s, it) => s + (Number(it.beats) || 2) * 60000 / bpm, 0);
+      danceState = { ...plan, bpm, startedAt: performance.now(), endsAt: performance.now() + totalMs };
+      // 到点恢复待机动作
+      setTimeout(() => { if (danceState && performance.now() >= danceState.endsAt) danceState = null; }, totalMs + 200);
+    });
+    window.petAPI.onDanceStop(() => { danceState = null; });
   }
   if (window.petAPI && window.petAPI.onPluginSayChat) {
     window.petAPI.onPluginSayChat((payload) => {
