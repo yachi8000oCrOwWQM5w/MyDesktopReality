@@ -123,6 +123,8 @@
     await loadStats();
   };
 
+  $('openMarket').onclick = () => { if (window.petAPI && window.petAPI.openMarket) window.petAPI.openMarket(); };
+
   /* ---- tab ---- */
   document.querySelectorAll('.tabs button').forEach((b) => {
     b.onclick = () => {

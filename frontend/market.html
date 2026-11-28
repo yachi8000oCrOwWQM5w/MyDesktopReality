@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000">
+<title>一起做点小交易</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:13px/1.6 var(--font);color:var(--text);background:var(--bg)}
+body{display:flex;flex-direction:column;padding:14px 18px;gap:10px}
+h1{font-size:17px;margin:0}
+.sub{color:var(--text-secondary);font-size:11px}
+.warn{color:var(--amber);font-size:11px}
+.wrap{display:grid;grid-template-columns:1fr 320px;gap:12px;flex:1;min-height:0}
+.left,.right{display:flex;flex-direction:column;gap:10px;min-height:0}
+.card{border:1px solid var(--line);border-radius:10px;background:var(--surface-solid);padding:10px 12px}
+.card h3{margin:0 0 8px;font-size:13px}
+.quote{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.price{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.up{color:#c0392b}.down{color:#27865b}   /* 中国习惯：涨红跌绿 */
+canvas{width:100%;height:170px;display:block}
+.talk{border-left:3px solid var(--accent);padding:8px 12px;background:var(--accent-soft);
+      border-radius:0 8px 8px 0;font-size:12.5px;line-height:1.8;min-height:52px}
+.news{font-size:12px;padding:6px 0;border-bottom:1px solid var(--line-soft)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+button,select,input{font:inherit;color:var(--text)}
+button{border:1px solid var(--line);background:var(--surface-solid);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--surface-solid);border-color:var(--accent)}
+button.buy{background:#c0392b;color:#fff;border-color:#c0392b}
+button.sell{background:#27865b;color:#fff;border-color:#27865b}
+select,input{padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface-solid)}
+input[type=number]{width:74px}
+.msg{font-size:12px;min-height:18px;color:var(--accent-strong)}
+.equity{font-size:17px;font-weight:700}
+.goal{font-size:11px;display:inline-block;padding:3px 7px;border:1px solid var(--line);border-radius:20px;margin:3px}
+.goal.done{background:var(--accent-soft);color:var(--accent-strong);border-color:var(--accent)}
+</style>
+</head><body>
+<div class="top">
+  <h1>一起做点小交易</h1>
+  <span class="sub">USD/JPY · 一个回合一条新闻 · 纯本地模拟</span>
+  <span class="warn">只是陪她玩的游戏，和真实行情无关，不构成投资建议</span>
+</div>
+<div class="wrap">
+  <div class="left">
+    <div class="card">
+      <div class="quote"><span class="price" id="price">—</span><span class="sub" id="change"></span>
+        <span class="sub">第 <b id="round">0</b> 回合</span></div>
+      <canvas id="chart"></canvas>
+    </div>
+    <div class="card"><h3>她怎么说</h3><div class="talk" id="talk">准备好了吗？随时可以开始。</div></div>
+    <div class="card">
+      <h3>下单</h3>
+      <div class="row">
+        <label>手数 <input id="lots" type="number" min="0.1" max="5" step="0.1" value="1"></label>
+        <label>杠杆 <select id="lever"><option>1</option><option>3</option><option selected>5</option><option>10</option><option>25</option></select></label>
+        <button class="buy" id="goLong">买入 / 做多</button>
+        <button class="sell" id="goShort">卖出 / 做空</button>
+      </div>
+      <div class="msg" id="tradeMsg"></div>
+      <div class="row"><button class="primary" id="next">推进一个回合 →</button>
+        <span class="sub">每回合会有一条新闻和一次汇率变动</span></div>
+    </div>
+    <div class="card"><h3>行情记录</h3><div id="news" style="max-height:150px;overflow:auto"></div></div>
+  </div>
+  <div class="right">
+    <div class="card">
+      <h3>账户</h3>
+      <div class="row"><span>净值</span><span class="equity" id="equity">—</span></div>
+      <div class="row"><span>可用筹码</span><span id="cash">—</span><span>浮盈</span><span id="floating">—</span></div>
+      <div class="row"><span>她的心态</span><span id="mood">—</span><span>累计</span><span id="realized">—</span></div>
+      <div class="row"><button id="topup">补充一点筹码</button><span class="sub">筹码是玩具，与她的钱包无关</span></div>
+      <div class="msg" id="acctMsg"></div>
+    </div>
+    <div class="card"><h3>持仓</h3><div id="position"></div></div>
+    <div class="card"><h3>小目标</h3><div id="goals"></div></div>
+  </div>
+</div>
+<script src="theme.js"></script>
+<script src="market.js"></script>
+</body></html>

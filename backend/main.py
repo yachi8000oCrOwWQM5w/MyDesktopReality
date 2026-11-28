@@ -1,4 +1,5 @@
 from __future__ import annotations
+import market
 
 import asyncio
 import base64
@@ -2884,3 +2885,49 @@ def cover_voices() -> Any:
     except Exception as exc:
         log_error('翻唱角色列表', str(exc))
     return out
+
+
+# ---------- 和她一起做 FX（回合制 · 纯本地模拟 · 不构成投资建议） ----------
+@app.get("/api/market/state")
+def market_state() -> Any:
+    st = companion_state.load()
+    return market.state(market.ensure_market(st))
+
+
+@app.post("/api/market/advance")
+def market_advance(payload: dict[str, Any]) -> Any:
+    st = companion_state.load()
+    m = market.ensure_market(st)
+    steps = market.advance(m, int(payload.get('count') or 1))
+    companion_state.save(st)
+    return {**market.state(m), 'steps': steps}
+
+
+@app.post("/api/market/open")
+def market_open(payload: dict[str, Any]) -> Any:
+    st = companion_state.load()
+    m = market.ensure_market(st)
+    r = market.open_position(m, str(payload.get('side') or 'long'),
+                             float(payload.get('lots') or 1), int(payload.get('lever') or 5))
+    if r.get('ok'):
+        companion_state.save(st)
+    return r
+
+
+@app.post("/api/market/close")
+def market_close(payload: dict[str, Any]) -> Any:
+    st = companion_state.load()
+    m = market.ensure_market(st)
+    r = market.close_position(m, float(payload.get('lots') or 0))
+    if r.get('ok'):
+        companion_state.save(st)
+    return r
+
+
+@app.post("/api/market/topup")
+def market_topup(payload: dict[str, Any]) -> Any:
+    st = companion_state.load()
+    m = market.ensure_market(st)
+    r = market.top_up(m, float(payload.get('amount') or 100))
+    companion_state.save(st)
+    return r

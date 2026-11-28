@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('petAPI', {
   outingAction: (action, scene) => ipcRenderer.invoke('outing:action', action, scene),
   openShop: () => ipcRenderer.send('quick-panel', 'shop'),
   openLife: () => ipcRenderer.send('quick-panel', 'shop'),
+  openMarket: () => ipcRenderer.send('open-market'),
   onGotoShop: (cb) => ipcRenderer.on('goto-shop', () => cb()),
   pickSticker: (mood) => ipcRenderer.invoke('sticker:pick', mood),
   onAutoSticker: (cb) => ipcRenderer.on('auto-sticker', (_e, on) => cb(!!on)),
