@@ -20,6 +20,7 @@ const musicHost = require('./music-host');
 const groupAvatars = require('./group-avatars');
 const characterPacks = require('./character-packs');
 const synthHost = require('./synth-host');
+const coverHost = require('./cover-host');
 const lyricsHost = require('./lyrics-host');
 // 实际的数据根目录：用户可在设置里改（默认仍是 userData）
 const DATA_ROOT = dataDir.resolve();
@@ -260,6 +261,7 @@ let studio = null;      // 创作工坊（奏/真冬/瑞希/Leo-need）
 let videoHost = null;   // 瑞希的视频工坊
 let musicHostRef = null;  // 奏的作曲/乐谱工作台
 let synthHostRef = null;  // 手写简谱 / 五线谱合成器
+let coverHostRef = null;  // AI 翻唱窗口
 let lyricsHostRef = null; // 根据曲子写歌词
 const dnd = new Dnd();
 
@@ -862,6 +864,7 @@ function buildTrayMenu() {
       { label: '创作工坊…（写词 / 做视频）', click: () => studio && studio.open() },
       { label: '画室…（文生图 / 图生图 / 曲生图）', click: () => paintHost && paintHost.open() },
       { label: '合奏…（四声部 / 拆谱）', click: () => bandHost.open({ dataRoot: DATA_ROOT, icon: charIcon(winState.character), say: (t, ja) => win && !win.isDestroyed() && win.webContents.send('plugin-say', { text: t, opts: { ja } }) }) },
+      { label: 'AI 翻唱…（用她的声音唱，需 MiniMax 音色）', click: () => coverHostRef && coverHostRef.open() },
     ] },
     // 已启用插件直接列在主菜单，不用钻进子菜单找
     ...(pluginHost && pluginHost.activeMenuItems().length ? [
@@ -1134,6 +1137,8 @@ app.whenReady().then(() => {
     say: sayLine,
     onToLyrics: (source) => { if (lyricsHostRef) lyricsHostRef.open(source); }
   });
+  // AI 翻唱：启动时注册 IPC，菜单点击/快捷入口才能打开
+  coverHostRef = coverHost.setup({ icon: charIcon(winState.character), openSettings: openSettingsFn });
   initPlugins();
   // 绘名的画室：配置从 DATA_ROOT/config.json 读，密钥不出主进程
   paintHost = setupPaint({

@@ -2999,3 +2999,102 @@ async def tts(payload: dict[str, str]) -> Any:
         cost_store.note('tts', '', time.monotonic() - started, ok=False)
         log_error("TTS", str(exc))
         return JSONResponse(status_code=502, content={"error": "TTS 失败", "detail": str(exc)})
+
+
+# ---------- AI 翻唱：人声分离 + 歌词/假名 + TTS 合成 ----------
+@app.post("/api/cover/separate")
+async def cover_separate(file: UploadFile = File(...)) -> Any:
+    """从歌曲里分离人声与伴奏。返回 base64 WAV，供前端 DSP 对齐合成。"""
+    try:
+        import base64 as _b64
+        import vocal_sep
+        from paths import APP_DIR
+        model = str(APP_DIR / 'models' / 'Kim_Vocal_2.onnx')
+        if not os.path.exists(model):
+            return JSONResponse(status_code=400, content={"error": "人声分离模型缺失（models/Kim_Vocal_2.onnx）"})
+        audio = await file.read(120 * 1024 * 1024)
+        if not audio:
+            return JSONResponse(status_code=400, content={"error": "音频为空"})
+        vocal, inst = await asyncio.to_thread(vocal_sep.separate, audio, model)
+        return {"ok": True,
+                "vocal": _b64.b64encode(vocal).decode('ascii'),
+                "instrumental": _b64.b64encode(inst).decode('ascii')}
+    except Exception as exc:
+        log_error('翻唱人声分离', str(exc))
+        return JSONResponse(status_code=502, content={"error": str(exc)})
+
+
+@app.post("/api/cover/kana")
+def cover_kana(payload: dict[str, Any]) -> Any:
+    """把识别出的歌词转成日语假名读音（LLM，短输出）。"""
+    lines = list(payload.get('lines') or [])[:80]
+    lang = str(payload.get('lang') or 'ja')
+    if not lines:
+        return {"lines": []}
+    system = ('把下面每行歌词转成日语假名读音，便于逐音节合成。'
+              '只输出 JSON 数组，元素与输入行一一对应，内容是假名（不写汉字、不解释）。')
+    try:
+        raw = call_chat(provider_store.get(CFG, 'llm'),
+                        [{"role": "system", "content": system},
+                         {"role": "user", "content": '\n'.join(str(x)[:120] for x in lines)}],
+                        timeout=25, max_tokens=600, cost_kind='chat').strip()
+        arr = json.loads(raw)
+        if isinstance(arr, list) and len(arr) == len(lines):
+            return {"lines": [str(x)[:120] for x in arr]}
+    except Exception as exc:
+        log_error('翻唱假名', str(exc))
+    return {"lines": []}
+
+
+@app.post("/api/cover/separate-b64")
+def cover_separate_b64(payload: dict[str, Any]) -> Any:
+    """翻唱窗口：base64 音频 → 分离人声，返回 base64 WAV。"""
+    try:
+        import base64 as _b64
+        import vocal_sep
+        from paths import APP_DIR
+        model = str(APP_DIR / 'models' / 'Kim_Vocal_2.onnx')
+        if not os.path.exists(model):
+            return JSONResponse(status_code=400, content={"error": "人声分离模型缺失"})
+        audio = _b64.b64decode(str(payload.get('audio', ''))[: 160 * 1024 * 1024])
+        vocal, inst = vocal_sep.separate(audio, model)
+        return {"ok": True, "vocal": _b64.b64encode(vocal).decode('ascii'),
+                "instrumental": _b64.b64encode(inst).decode('ascii')}
+    except Exception as exc:
+        log_error('翻唱分离', str(exc))
+        return JSONResponse(status_code=502, content={"error": str(exc)})
+
+
+@app.post("/api/cover/asr-b64")
+async def cover_asr_b64(payload: dict[str, Any]) -> Any:
+    """翻唱窗口：base64 音频片段 → 歌词文字。"""
+    try:
+        import base64 as _b64
+        audio = _b64.b64decode(str(payload.get('audio', ''))[: 20 * 1024 * 1024])
+        asr = provider_store.get(CFG, "asr")
+        if not asr.get("api_key"):
+            return {"text": ""}
+        url = str(asr.get("base_url", "")).rstrip("/") + "/audio/transcriptions"
+        res = post_audio(url, {"Authorization": "Bearer " + str(asr["api_key"])},
+                         "chunk.wav", audio, {"model": str(asr.get("model", ""))})
+        return {"text": str(res.get("text", "") if isinstance(res, dict) else res)}
+    except Exception as exc:
+        log_error('翻唱ASR', str(exc))
+        return {"text": ""}
+
+
+@app.get("/api/cover/voices")
+def cover_voices() -> Any:
+    """翻唱角色候选：{id, name, voice, hasVoice}，只列有克隆音色的角色（没音色的唱不了）。"""
+    out = []
+    try:
+        for c in character_store.list_chars():
+            cid = str(c.get('id', '') or '')
+            voice = str(c.get('voice', '') or '')
+            if not cid:
+                continue
+            out.append({'id': cid, 'name': str(c.get('name', '') or cid),
+                        'voice': voice, 'hasVoice': bool(voice)})
+    except Exception as exc:
+        log_error('翻唱角色列表', str(exc))
+    return out

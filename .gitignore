@@ -24,6 +24,9 @@ Viola-character-pack-v1.0.0.zip
 frontend/assets/model/
 frontend/assets/voice/
 frontend/assets/scenes/
+# 翻唱用 ONNX 人声分离模型（64MB，可公开下载，不进仓库，随分发包提供）
+models/*.onnx
+frontend/models/*.onnx
 *.moc3
 *.model3.json
 *.physics3.json

@@ -1,0 +1,7 @@
+﻿翻唱用的人声分离模型
+====================
+
+Kim_Vocal_2.onnx
+  MDX-Net 人声模型，作者 KimberleyJensen，随 Ultimate Vocal Remover（UVR，MIT 许可）的公开模型库发布。
+  在这台电脑上用 onnxruntime-web（MIT 许可，微软）的 WebAssembly 版本运行，不联网。
+  删掉这个文件，翻唱功能就用不了，其他功能不受影响。
