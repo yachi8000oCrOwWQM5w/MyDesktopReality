@@ -843,6 +843,13 @@ function buildTrayMenu() {
     { label: '她的记忆与资料库…', click: () => openPanel('memory.html', '记忆面板', 560, 640) },
     { label: '小游戏…（五子棋 / 斗地主 / 飞行棋 / UNO）', click: () => openPanel('games.html', '小游戏', 900, 760) },
     { label: '音乐播放器…（本地音乐）', click: () => openPanel('player.html', '音乐播放器', 820, 680) },
+    { label: '商店…（买点东西给她）', click: () => {
+      const cw = openPanel('companion.html', '陪伴面板', 520, 760);
+      if (cw && !cw.isDestroyed()) {
+        const go = () => cw.webContents.send('goto-shop');
+        if (cw.webContents.isLoading()) cw.webContents.once('did-finish-load', go); else go();
+      }
+    } },
     // 所有创作工具收敛到一个子菜单，不再和角色绑定、也不再散在顶层重复出现
     { label: '创作工具箱', submenu: [
       { label: '电子琴…（写谱 / 弹奏 / 导出）', click: () => synthHostRef && synthHostRef.open() },
@@ -1739,6 +1746,14 @@ ipcMain.on('quick-panel', (_event, which) => {
   else if (which === 'plugins') openPanel('plugin-manager.html', '插件管理', 760, 620);
   else if (which === 'chatlog') openPanel('chatlog.html', '聊天记录', 820, 640);
   else if (which === 'games') openPanel('games.html', '小游戏', 900, 760);
+  else if (which === 'shop') {
+    const cw = openPanel('companion.html', '陪伴面板', 520, 760);
+    if (cw && !cw.isDestroyed()) {
+      const go = () => cw.webContents.send('goto-shop');
+      if (cw.webContents.isLoading()) cw.webContents.once('did-finish-load', go);
+      else go();
+    }
+  }
 });
 
 // 数据目录：读取当前路径 / 选择文件夹 / 保存并迁移

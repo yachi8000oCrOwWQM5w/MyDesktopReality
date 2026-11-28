@@ -2318,6 +2318,9 @@ def life_state_status() -> Any:
         elif st.get('sleep_state') == 'asleep':
             s['location'] = '床上'
             s['busy'] = '睡着了'
+        # 身体状况 → 诗性体感（数值系统的 health 终于和"头有点沉沉的"连通了）
+        s['health'] = {'text': str(companion_state.life_snapshot(st).get('health_text') or '还好'),
+                       'special': float(st.get('health', 85) or 0) < 55}
         return s
     except Exception as exc:
         return JSONResponse(status_code=500, content={"error": str(exc)})
@@ -2571,7 +2574,8 @@ def life_action(payload: dict[str, Any]) -> Any:
         'sleep': ('（去休息了。）灯关了，先不说话了。', 'sleepy'),
         'wake':  ('（刚醒。）睡了 ' + str(result.get('hours', 0)) + ' 小时，脑子还有点糊。', 'sleepy'),
         'buy':   ('（买了' + str(result.get('name') or '') + '。）放包里了。', 'calm'),
-        'use':   ('（用了' + str(result.get('name') or '') + '。）', 'soft'),
+        'use':   ('（用了' + str(result.get('name') or '') + '。）'
+                  + ('头好像没那么沉了。' if result.get('type') == '药品' else '暖和了一点。'), 'soft'),
         'ask':   ('（问我要钱。）' + str(result.get('reply') or ''), 'shy'),
     }
     if action in _life_lines:

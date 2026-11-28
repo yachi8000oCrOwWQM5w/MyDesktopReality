@@ -15,6 +15,7 @@ STATE_PATH = RolePath('state.json')
 DEFAULT_STATE = {
     'energy': 75.0,
     'mood': 0.0,          # -100..100
+    'health': 85.0,       # 身体状况 0-100；<30 算不舒服（只影响体感与语气，不报数字）
     'fatigue': 20.0,
     'sleep_state': 'awake',
     'last_interaction': 0,
@@ -137,6 +138,23 @@ def decay(state: dict[str, Any]) -> dict[str, Any]:
         state['last_sleep'] = now - hours * 3600
     elif state.get('sleep_state') == 'asleep' and hours < 0.1:
         state['sleep_state'] = 'awake'
+
+    # 身体状态演化：每小时最多算一次，避免反复 load 累加。
+    # 太累 / 睡眠债高会慢慢消耗，休息够会慢慢恢复；不报数字，只影响体感。
+    hlast = _num(state.get('last_health_tick'), 0)
+    if not hlast:
+        state['last_health_tick'] = now
+    elif now - hlast >= 3600:
+        steps = min(24, int((now - hlast) / 3600))
+        fatigue = _num(state.get('fatigue'))
+        debt = _num(state.get('sleep_debt'))
+        health = _num(state.get('health'))
+        if fatigue > 70 or debt > 3:
+            health -= 2.0 * steps
+        elif state.get('sleep_state') == 'asleep' or (fatigue < 35 and debt < 1):
+            health += 1.5 * steps
+        state['health'] = max(0.0, min(100.0, health))
+        state['last_health_tick'] = now
     return state
 
 
@@ -213,6 +231,10 @@ def hint(state: dict[str, Any]) -> str:
     if lingering and clamp_unit(lingering.get('intensity', 0)) > 0:
         label = LINGER.get(lingering['mood'], lingering['mood'])
         parts.append('她' + label)
+    if _num(state.get('health')) < 30:
+        parts.append('她身体不太舒服，头沉沉的，说话会虚弱一点')
+    elif _num(state.get('health')) < 55:
+        parts.append('她有点不舒服，声音低低的')
     if state['fatigue'] > 70:
         parts.append('她有点累，说话会短一点')
     if state['sleep_state'] == 'asleep':
@@ -231,21 +253,46 @@ WORK_SCENES = {
     'cafe':    {'name': '咖啡厅兼职', 'hours': [8, 22], 'rate': 8.0, 'cost': 0.0},
 }
 SHOP_ITEMS = {
-    # 吃食
-    'tea':       {'name': '热茶',     'price': 6.0,  'type': '吃食', 'emoji': '🍵', 'desc': '捧在手里刚好，暖一暖'},
-    'snack':     {'name': '小点心',   'price': 8.0,  'type': '吃食', 'emoji': '🍪', 'desc': '垫一下肚子，不用正经吃饭'},
-    'ramen':     {'name': '泡面',     'price': 12.0, 'type': '吃食', 'emoji': '🍜', 'desc': '深夜最合适，热气糊住眼镜'},
-    'cake':      {'name': '小蛋糕',   'price': 18.0, 'type': '吃食', 'emoji': '🍰', 'desc': '甜一点点，就一点点'},
-    'candy':     {'name': '糖果',     'price': 4.0,  'type': '吃食', 'emoji': '🍬', 'desc': '含着写谱，手不会停'},
-    # 用品
-    'medicine':  {'name': '感冒药',   'price': 12.0, 'type': '用品', 'emoji': '💊', 'desc': '身体不舒服时吃，会好一点'},
-    'bandage':   {'name': '创可贴',   'price': 5.0,  'type': '用品', 'emoji': '🩹', 'desc': '小伤小痛，贴上就行'},
-    'perfume':   {'name': '香水',     'price': 30.0, 'type': '用品', 'emoji': '🌸', 'desc': '淡淡的花香，心情会变好'},
-    # 小物
-    'penlight':  {'name': '荧光棒',   'price': 10.0, 'type': '小物', 'emoji': '🪄', 'desc': '演出现场必备，举起来就好'},
-    'photo':     {'name': '拍立得',   'price': 25.0, 'type': '小物', 'emoji': '🖼️', 'desc': '把这一刻装进相框里'},
-    'musicbox':  {'name': '八音盒',   'price': 40.0, 'type': '小物', 'emoji': '🎵', 'desc': '拧一下，响起很旧的旋律'},
-    'gift':      {'name': '小礼物',   'price': 20.0, 'type': '小物', 'emoji': '🎁', 'desc': '包起来，等一个合适的时机'},
+    # 吃食（12）
+    'tea':       {'name': '热茶',       'price': 6.0,  'type': '吃食', 'emoji': '🍵', 'desc': '捧在手里刚好，暖一暖'},
+    'cocoa':     {'name': '热可可',     'price': 12.0, 'type': '吃食', 'emoji': '☕', 'desc': '甜而烫，喝完手不凉了'},
+    'snack':     {'name': '小点心',     'price': 8.0,  'type': '吃食', 'emoji': '🍪', 'desc': '垫一下肚子，不用正经吃饭'},
+    'onigiri':   {'name': '海苔饭团',   'price': 10.0, 'type': '吃食', 'emoji': '🍙', 'desc': '一个人也能好好吃一顿'},
+    'pudding':   {'name': '焦糖布丁',   'price': 12.0, 'type': '吃食', 'emoji': '🍮', 'desc': '晃一晃，甜味会慢慢化开'},
+    'ramen':     {'name': '热腾腾拉面', 'price': 20.0, 'type': '吃食', 'emoji': '🍜', 'desc': '深夜最合适，热气糊住眼镜'},
+    'takoyaki':  {'name': '章鱼烧',     'price': 18.0, 'type': '吃食', 'emoji': '🐙', 'desc': '刚出锅，烫得直吸气'},
+    'icecream':  {'name': '三色冰淇淋', 'price': 16.0, 'type': '吃食', 'emoji': '🍨', 'desc': '化了没关系，反正很甜'},
+    'macaron':   {'name': '马卡龙',     'price': 24.0, 'type': '吃食', 'emoji': '🍬', 'desc': '小小一个，颜色很好看'},
+    'cake':      {'name': '小蛋糕',     'price': 18.0, 'type': '吃食', 'emoji': '🍰', 'desc': '甜一点点，就一点点'},
+    'candy':     {'name': '糖果',       'price': 4.0,  'type': '吃食', 'emoji': '🍎', 'desc': '含着写谱，手不会停'},
+    'hotpot':    {'name': '小火锅',     'price': 60.0, 'type': '吃食', 'emoji': '🍲', 'desc': '咕嘟咕嘟，一个人也热闹'},
+    # 药品（3）
+    'medicine':  {'name': '感冒药',     'price': 12.0, 'type': '药品', 'emoji': '💊', 'desc': '身体不舒服时吃，会好一点'},
+    'vitamin':   {'name': '维生素饮料', 'price': 18.0, 'type': '药品', 'emoji': '🧃', 'desc': '熬夜之后，补一点是一点'},
+    'firstaid':  {'name': '急救箱',     'price': 60.0, 'type': '药品', 'emoji': '🩹', 'desc': '备着总觉得安心'},
+    # 礼品（8）
+    'gift':      {'name': '小礼物',     'price': 20.0, 'type': '礼品', 'emoji': '🎁', 'desc': '包起来，等一个合适的时机'},
+    'letter':    {'name': '手写信',     'price': 20.0, 'type': '礼品', 'emoji': '💌', 'desc': '写满心意，没人看见也好'},
+    'ribbon':    {'name': '蝴蝶结',     'price': 20.0, 'type': '礼品', 'emoji': '🎀', 'desc': '系上去，旧东西也变新了'},
+    'clover':    {'name': '四叶草',     'price': 40.0, 'type': '礼品', 'emoji': '🍀', 'desc': '很难找到，找到了就收好'},
+    'scarf':     {'name': '蓝色围巾',   'price': 50.0, 'type': '礼品', 'emoji': '🧣', 'desc': '冬天围上，风就小了'},
+    'perfume':   {'name': '花香香水',   'price': 55.0, 'type': '礼品', 'emoji': '🌸', 'desc': '淡淡的花香，心情会变好'},
+    'photo':     {'name': '合照相框',   'price': 65.0, 'type': '礼品', 'emoji': '🖼️', 'desc': '把这一刻装进相框里'},
+    'ticket':    {'name': '演唱会门票', 'price': 60.0, 'type': '礼品', 'emoji': '🎫', 'desc': '留着，等那天真的来'},
+    # 娱乐（3）
+    'penlight':  {'name': '荧光棒',     'price': 10.0, 'type': '娱乐', 'emoji': '🪄', 'desc': '演出现场必备，举起来就好'},
+    'gamecoin':  {'name': '游戏币',     'price': 20.0, 'type': '娱乐', 'emoji': '🕹️', 'desc': '游戏厅通用，攒着抓娃娃'},
+    'movie':     {'name': '电影票',     'price': 35.0, 'type': '娱乐', 'emoji': '🎬', 'desc': '灯暗下来，就只剩屏幕'},
+    # 植物（2）
+    'succulent': {'name': '多肉盆栽',   'price': 25.0, 'type': '植物', 'emoji': '🌵', 'desc': '窗边的小绿意，不用常浇水'},
+    'sunflower': {'name': '向日葵',     'price': 30.0, 'type': '植物', 'emoji': '🌻', 'desc': '朝着太阳，很吵闹地开着'},
+    # 书 · 唱片 · 杂物（6）
+    'novel':     {'name': '轻小说',     'price': 30.0, 'type': '书籍', 'emoji': '📖', 'desc': '读一个下午，忘了时间'},
+    'artbook':   {'name': '画集',       'price': 55.0, 'type': '书籍', 'emoji': '📚', 'desc': '翻着翻着，手也痒了'},
+    'musicbox':  {'name': '八音盒',     'price': 40.0, 'type': '唱片', 'emoji': '🎵', 'desc': '拧一下，响起很旧的旋律'},
+    'record':    {'name': '唱片',       'price': 70.0, 'type': '唱片', 'emoji': '💿', 'desc': '放一首喜欢的歌，针落下去'},
+    'vinyl':     {'name': '黑胶唱片',   'price': 50.0, 'type': '唱片', 'emoji': '🎧', 'desc': '复古的声音，有点杂音'},
+    'charm':     {'name': '幸运挂件',   'price': 20.0, 'type': '杂物', 'emoji': '🍀', 'desc': '挂在包上，小小的安心'},
 }
 
 
@@ -256,6 +303,10 @@ def life_snapshot(state: dict[str, Any]) -> dict[str, Any]:
     work = state.get('work')
     return {
         'energy': energy, 'fatigue': _num(state.get('fatigue')),
+        'health': _num(state.get('health')),
+        'health_text': '头很沉，提不起劲' if _num(state.get('health')) < 30
+          else '肩膀有点紧，头沉沉的' if _num(state.get('health')) < 55
+          else '还好，没什么不舒服',
         'money': round(_num(state.get('money')), 2),
         'sleep_state': state.get('sleep_state', 'awake'),
         'work': dict(work) if isinstance(work, dict) else None,
@@ -344,11 +395,24 @@ def use_item(state: dict[str, Any], item: str) -> dict[str, Any]:
         return {'ok': False, 'error': '背包里没有这个'}
     found['qty'] = int(found.get('qty', 0)) - 1
     state['inventory'] = [x for x in inv if int(x.get('qty', 0) or 0) > 0]
+    # 找商品定义，按 type/名字决定作用（不再只靠"药"字猜）
+    item_id = str(found.get('id') or '')
+    sc = SHOP_ITEMS.get(item_id) or next((v for v in SHOP_ITEMS.values() if v['name'] == name), {})
+    typ = str(sc.get('type') or '')
     state['mood'] = min(100.0, _num(state.get('mood')) + 4.0)
-    if '药' in name:
-        state['energy'] = min(100.0, _num(state.get('energy')) + 6.0)
+    if typ == '药品':
+        if item_id == 'firstaid':
+            state['health'] = 100.0
+        elif item_id == 'vitamin':
+            state['health'] = min(100.0, _num(state.get('health')) + 18.0)
+            state['energy'] = min(100.0, _num(state.get('energy')) + 10.0)
+        else:
+            state['health'] = min(100.0, _num(state.get('health')) + 35.0)
+    elif typ == '吃食':
+        state['energy'] = min(100.0, _num(state.get('energy')) + 12.0)
+        state['fatigue'] = max(0.0, _num(state.get('fatigue')) - 8.0)
     save(state)
-    return {'ok': True, 'name': name}
+    return {'ok': True, 'name': name, 'type': typ}
 
 
 def ask_money(state: dict[str, Any], amount: float) -> dict[str, Any]:

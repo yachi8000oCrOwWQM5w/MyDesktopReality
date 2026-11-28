@@ -178,7 +178,7 @@ main{padding:16px 22px 42px}
         <div class="life-grid" id="life-grid"></div>
         <div class="life-note" id="life-note">这是角色自己的主观体感，不是诊断，也不是你身体的数据。 <button type="button" id="btn-open-observation" style="padding:2px 8px;font-size:11px">查看完整观察面板 →</button></div>
       </section>
-      <section class="panel">
+      <section class="panel" id="life-section">
         <div class="panel-head"><h2>生活</h2><span class="sub">打工 · 休息 · 买点东西</span></div>
         <div class="life-grid" id="eco-grid"></div>
         <div class="tools" style="margin-top:10px">
@@ -444,11 +444,12 @@ async function loadEconomy(){
   const inv=(st.inventory||[]).filter(x=>x.qty>0);
   const invText=inv.length?inv.map(x=>x.name+'×'+x.qty).join('、'):'空的';
   box.innerHTML=lifeCard('精力',{text:st.energy_text||'精神还行',special:st.energy<30})
+    +lifeCard('身体',{text:st.health_text||'还好',special:st.health<55})
     +lifeCard('在忙吗',{text:working,special:!!st.work})
     +lifeCard('手头',{text:st.money>=30?'还宽裕':st.money>=10?'够用':'有点紧',special:st.money<10})
     +lifeCard('背包',{text:invText,special:false});
   // 背包里的东西可以点一下用掉（吃东西/用药 → 写进记忆）
-  const bagCard=box.children[3];
+  const bagCard=box.children[4];
   if(bagCard && inv.length){
     bagCard.style.cursor='pointer';
     bagCard.title='点一下用掉一件';
@@ -688,6 +689,21 @@ document.querySelectorAll('.tabs button').forEach(btn=>{
 });
 $('btn-refresh-top').onclick=load;
 bindEconomy();
+if (window.petAPI && window.petAPI.onGotoShop) {
+  window.petAPI.onGotoShop(() => {
+    const tab = document.querySelector('.tabs button[data-view="view-overview"]');
+    if (tab) tab.click();
+    setTimeout(() => {
+      const sec = $('life-section');
+      if (!sec) return;
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      sec.style.transition = 'box-shadow .4s';
+      sec.style.boxShadow = '0 0 0 3px var(--accent)';
+      setTimeout(() => { sec.style.boxShadow = ''; }, 1800);
+      const q = $('shop-q'); if (q) q.focus();
+    }, 350);
+  });
+}
 $('btn-open-observation').onclick=()=>{
   const tab=document.querySelector('.tabs button[data-view="view-observation"]');
   if(tab)tab.click();
