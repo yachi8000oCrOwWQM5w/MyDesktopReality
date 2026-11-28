@@ -2304,7 +2304,21 @@ def reminders_delete(payload: dict[str, Any]) -> Any:
 @app.get("/api/life-state")
 def life_state_status() -> Any:
     try:
-        return life_store.status()
+        s = life_store.status()
+        # 生活状态与诗性体感对齐：散心/打工时，位置与忙碌文案要跟着变，避免"人在咖啡厅、面板写书桌前"
+        st = companion_state.load()
+        out = st.get('outing')
+        work = st.get('work')
+        if isinstance(out, dict) and out.get('scene_name'):
+            s['location'] = str(out['scene_name'])
+            s['busy'] = '在外面散心，能听你说话'
+        elif isinstance(work, dict) and work.get('name'):
+            s['location'] = str(work['name'])
+            s['busy'] = '正在' + str(work['name']) + '，这会儿不太方便'
+        elif st.get('sleep_state') == 'asleep':
+            s['location'] = '床上'
+            s['busy'] = '睡着了'
+        return s
     except Exception as exc:
         return JSONResponse(status_code=500, content={"error": str(exc)})
 
@@ -2486,7 +2500,8 @@ def life_economy() -> Any:
 @app.get("/api/life/shop")
 def life_shop() -> Any:
     """商店清单：id/name/price/type，前端做分类与搜索。"""
-    return [{'id': k, 'name': v['name'], 'price': v['price'], 'type': v.get('type', '其它')}
+    return [{'id': k, 'name': v['name'], 'price': v['price'], 'type': v.get('type', '其它'),
+             'emoji': v.get('emoji', ''), 'desc': v.get('desc', '')}
             for k, v in companion_state.SHOP_ITEMS.items()]
 
 
@@ -2513,6 +2528,12 @@ def life_outing(payload: dict[str, Any]) -> Any:
         return JSONResponse(status_code=400, content={"error": "未知操作"})
     if not result.get('ok'):
         return JSONResponse(status_code=400, content=result)
+    # 写进记忆：她散心/回来这件事要能被后续对话想起来（原包只写插件日志，我们补上）
+    if action == 'start':
+        _life_record('（去了' + str(result.get('name') or '') + '散心。）' + str(result.get('line') or ''), 'soft')
+    else:
+        _life_record('（散心回来了。）' + str(result.get('line') or '')
+                     + ('还带回了' + str(result.get('gift')) + '。' if result.get('gift') else ''), 'soft')
     return {"ok": True, "result": result, "snapshot": companion_state.life_snapshot(st)}
 
 
@@ -2537,10 +2558,24 @@ def life_action(payload: dict[str, Any]) -> Any:
         result = companion_state.buy(st, str(payload.get('item', '')))
     elif action == 'ask':
         result = companion_state.ask_money(st, float(payload.get('amount', 10) or 10))
+    elif action == 'use':
+        result = companion_state.use_item(st, str(payload.get('item', '')))
     else:
         return JSONResponse(status_code=400, content={"error": "未知操作"})
     if not result.get('ok'):
         return JSONResponse(status_code=400, content=result)
+    # 生活事件写进记忆，后续对话能想起来（不伪造用户输入）
+    _life_lines = {
+        'work':  ('（去' + str(result.get('name') or '') + '了。）先在包里揣好东西。', 'calm'),
+        'settle':('（忙完了。）赚到的钱够买点热的了。', 'soft'),
+        'sleep': ('（去休息了。）灯关了，先不说话了。', 'sleepy'),
+        'wake':  ('（刚醒。）睡了 ' + str(result.get('hours', 0)) + ' 小时，脑子还有点糊。', 'sleepy'),
+        'buy':   ('（买了' + str(result.get('name') or '') + '。）放包里了。', 'calm'),
+        'use':   ('（用了' + str(result.get('name') or '') + '。）', 'soft'),
+        'ask':   ('（问我要钱。）' + str(result.get('reply') or ''), 'shy'),
+    }
+    if action in _life_lines:
+        _life_record(*_life_lines[action])
     return {"ok": True, "result": result, "snapshot": companion_state.life_snapshot(st)}
 
 
@@ -2740,6 +2775,25 @@ def say_record(payload: dict[str, Any]) -> Any:
     except Exception as exc:
         log_error('插件台词写入', str(exc))
         return JSONResponse(status_code=500, content={"error": str(exc)})
+
+
+def _life_record(text: str, mood: str = '') -> None:
+    """把生活事件写进 timeline（source=life）和滚动历史，让 AI 后续能想起来。
+    只写她自己说的话，不伪造用户输入；不配音、不弹气泡，由调用方决定。"""
+    text = str(text or '').strip()[:200]
+    if not text:
+        return
+    stored = text
+    history.append({"role": "assistant", "content": stored})
+    del history[:-2 * _history_limit()]
+    try:
+        with memory_store.connect() as connection:
+            connection.execute(
+                'INSERT INTO timeline (at, speaker, text, source, mood) VALUES (?, ?, ?, ?, ?)',
+                (now_text(), 'her', stored, 'life', mood[:40])
+            )
+    except Exception as exc:
+        log_error('生活事件写入记忆', str(exc))
 
 
 @app.post("/api/memory/remember")

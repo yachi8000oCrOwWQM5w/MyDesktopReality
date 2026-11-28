@@ -232,20 +232,20 @@ WORK_SCENES = {
 }
 SHOP_ITEMS = {
     # 吃食
-    'tea':       {'name': '热茶',     'price': 6.0,  'type': '吃食'},
-    'snack':     {'name': '小点心',   'price': 8.0,  'type': '吃食'},
-    'ramen':     {'name': '泡面',     'price': 12.0, 'type': '吃食'},
-    'cake':      {'name': '小蛋糕',   'price': 18.0, 'type': '吃食'},
-    'candy':     {'name': '糖果',     'price': 4.0,  'type': '吃食'},
+    'tea':       {'name': '热茶',     'price': 6.0,  'type': '吃食', 'emoji': '🍵', 'desc': '捧在手里刚好，暖一暖'},
+    'snack':     {'name': '小点心',   'price': 8.0,  'type': '吃食', 'emoji': '🍪', 'desc': '垫一下肚子，不用正经吃饭'},
+    'ramen':     {'name': '泡面',     'price': 12.0, 'type': '吃食', 'emoji': '🍜', 'desc': '深夜最合适，热气糊住眼镜'},
+    'cake':      {'name': '小蛋糕',   'price': 18.0, 'type': '吃食', 'emoji': '🍰', 'desc': '甜一点点，就一点点'},
+    'candy':     {'name': '糖果',     'price': 4.0,  'type': '吃食', 'emoji': '🍬', 'desc': '含着写谱，手不会停'},
     # 用品
-    'medicine':  {'name': '感冒药',   'price': 12.0, 'type': '用品'},
-    'bandage':   {'name': '创可贴',   'price': 5.0,  'type': '用品'},
-    'perfume':   {'name': '香水',     'price': 30.0, 'type': '用品'},
+    'medicine':  {'name': '感冒药',   'price': 12.0, 'type': '用品', 'emoji': '💊', 'desc': '身体不舒服时吃，会好一点'},
+    'bandage':   {'name': '创可贴',   'price': 5.0,  'type': '用品', 'emoji': '🩹', 'desc': '小伤小痛，贴上就行'},
+    'perfume':   {'name': '香水',     'price': 30.0, 'type': '用品', 'emoji': '🌸', 'desc': '淡淡的花香，心情会变好'},
     # 小物
-    'penlight':  {'name': '荧光棒',   'price': 10.0, 'type': '小物'},
-    'photo':     {'name': '拍立得',   'price': 25.0, 'type': '小物'},
-    'musicbox':  {'name': '八音盒',   'price': 40.0, 'type': '小物'},
-    'gift':      {'name': '小礼物',   'price': 20.0, 'type': '小物'},
+    'penlight':  {'name': '荧光棒',   'price': 10.0, 'type': '小物', 'emoji': '🪄', 'desc': '演出现场必备，举起来就好'},
+    'photo':     {'name': '拍立得',   'price': 25.0, 'type': '小物', 'emoji': '🖼️', 'desc': '把这一刻装进相框里'},
+    'musicbox':  {'name': '八音盒',   'price': 40.0, 'type': '小物', 'emoji': '🎵', 'desc': '拧一下，响起很旧的旋律'},
+    'gift':      {'name': '小礼物',   'price': 20.0, 'type': '小物', 'emoji': '🎁', 'desc': '包起来，等一个合适的时机'},
 }
 
 
@@ -333,6 +333,22 @@ def wake_up(state: dict[str, Any]) -> dict[str, Any]:
     state['sleep_state'] = 'awake'
     save(state)
     return {'ok': True, 'hours': round(hours, 2), 'debt': state['sleep_debt']}
+
+
+def use_item(state: dict[str, Any], item: str) -> dict[str, Any]:
+    """用掉背包里的一件东西：吃食回心情/精力，药品回健康体感（只写叙事，不报数字）。"""
+    name = str(item or '')
+    inv = [x for x in (state.get('inventory') or []) if isinstance(x, dict)]
+    found = next((x for x in inv if x.get('name') == name or x.get('id') == name), None)
+    if not found or int(found.get('qty', 0) or 0) <= 0:
+        return {'ok': False, 'error': '背包里没有这个'}
+    found['qty'] = int(found.get('qty', 0)) - 1
+    state['inventory'] = [x for x in inv if int(x.get('qty', 0) or 0) > 0]
+    state['mood'] = min(100.0, _num(state.get('mood')) + 4.0)
+    if '药' in name:
+        state['energy'] = min(100.0, _num(state.get('energy')) + 6.0)
+    save(state)
+    return {'ok': True, 'name': name}
 
 
 def ask_money(state: dict[str, Any], amount: float) -> dict[str, Any]:

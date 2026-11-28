@@ -187,11 +187,10 @@ main{padding:16px 22px 42px}
           <button id="eco-settle" type="button">收工</button>
           <button id="eco-sleep" type="button">休息</button>
           <button id="eco-wake" type="button">叫醒</button>
-          <input id="shop-q" type="search" placeholder="找点什么…" style="width:110px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:#fff">
-          <span id="shop-cats" style="display:flex;gap:4px"></span>
-          <select id="eco-item" style="max-width:150px"></select>
-          <button id="eco-buy" type="button">买</button>
+          <input id="shop-q" type="search" placeholder="搜名字或说明…" style="flex:1;min-width:120px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:#fff">
+          <span id="shop-cats" style="display:flex;gap:4px;flex-wrap:wrap"></span>
         </div>
+        <div id="shop-grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0"></div>
         <div class="row" style="margin-top:6px">
           <button id="outing-go" type="button">去散散心…</button>
           <button id="outing-back" type="button">叫她回来</button>
@@ -442,11 +441,22 @@ async function loadEconomy(){
   const st=await api('/api/life/economy',{});
   const box=$('eco-grid');if(!box)return;
   const working=st.work&&st.work.name?st.work.name:'空闲';
-  const inv=(st.inventory||[]).filter(x=>x.qty>0).map(x=>x.name+'×'+x.qty).join('、')||'空的';
+  const inv=(st.inventory||[]).filter(x=>x.qty>0);
+  const invText=inv.length?inv.map(x=>x.name+'×'+x.qty).join('、'):'空的';
   box.innerHTML=lifeCard('精力',{text:st.energy_text||'精神还行',special:st.energy<30})
     +lifeCard('在忙吗',{text:working,special:!!st.work})
     +lifeCard('手头',{text:st.money>=30?'还宽裕':st.money>=10?'够用':'有点紧',special:st.money<10})
-    +lifeCard('背包',{text:inv,special:false});
+    +lifeCard('背包',{text:invText,special:false});
+  // 背包里的东西可以点一下用掉（吃东西/用药 → 写进记忆）
+  const bagCard=box.children[3];
+  if(bagCard && inv.length){
+    bagCard.style.cursor='pointer';
+    bagCard.title='点一下用掉一件';
+    bagCard.onclick=()=>{
+      const pick=inv[Math.floor(Math.random()*inv.length)];
+      if(pick && confirm('用掉「'+pick.name+'」吗？')) ecoAction('use',{item:pick.name});
+    };
+  }
   $('eco-status').textContent=st.sleep_state==='asleep'?'她在休息。':'';
   // 散心状态显示
   $('outing-status').textContent = st.outing ? ('散心中 · ' + (st.outing.scene_name || '')) : '';
@@ -485,11 +495,20 @@ async function loadShop() {
 }
 function renderShopOptions() {
   const q = ($('shop-q').value||'').trim().toLowerCase();
-  const list = shopItems.filter(i=>(!shopCat||i.type===shopCat) && (!q||i.name.toLowerCase().includes(q)));
-  const sel = $('eco-item');
-  const old = sel.value;
-  sel.innerHTML = list.map(i=>'<option value="'+esc(i.id)+'">'+esc(i.name)+' · '+Number(i.price).toFixed(0)+'</option>').join('');
-  if (list.some(i=>i.id===old)) sel.value = old;
+  const list = shopItems.filter(i=>(!shopCat||i.type===shopCat)
+    && (!q||(String(i.name)+' '+String(i.desc||'')).toLowerCase().includes(q)));
+  const grid = $('shop-grid');
+  if (!grid) return;
+  grid.innerHTML = list.map(i=>
+    '<div style="border:1px solid var(--line);border-radius:9px;padding:8px;background:#fff;display:flex;flex-direction:column;gap:5px">'
+    +'<div style="font-size:16px">'+esc(i.emoji||'🎁')+' '+esc(i.name)+'</div>'
+    +'<div style="font-size:11px;color:var(--muted);flex:1;line-height:1.4">'+esc(i.desc||'')+'</div>'
+    +'<div style="font-size:11px;color:var(--accent)">'+Number(i.price).toFixed(0)+' · '+esc(i.type)+'</div>'
+    +'<button type="button" data-buy="'+esc(i.id)+'" style="padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;font-size:11px">买下</button>'
+    +'</div>').join('') || '<div class="hint" style="grid-column:1/-1">没有符合条件的商品。</div>';
+  grid.querySelectorAll('[data-buy]').forEach(btn=>{
+    btn.onclick=()=>ecoAction('buy',{item:btn.dataset.buy});
+  });
 }
 function bindEconomy(){
   const qq = $('shop-q'); if (qq) qq.oninput = renderShopOptions;
@@ -499,7 +518,6 @@ function bindEconomy(){
   b('eco-settle',()=>ecoAction('settle'));
   b('eco-sleep',()=>ecoAction('sleep'));
   b('eco-wake',()=>ecoAction('wake'));
-  b('eco-buy',()=>ecoAction('buy',{item:$('eco-item').value}));
   b('ask-money',async()=>{
     try{
       const amt=Math.max(1,Math.min(50,Number($('ask-amount').value)||10));
