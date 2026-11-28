@@ -437,7 +437,7 @@ function continuityHtml(cont){const rows=[];if(cont.unfinished)rows.push('<div c
   rows.push('<div class="list-item"><div class="meta">主动开口</div><div class="text">'+(cont.initiative_ok===false?'今天已停':'仍然可用')+'</div></div>');
   return rows.join('')}
 /* ---------- 生活经济：数值藏在内部，面板只显示体感文案 ---------- */
-async function loadEconomy(){
+async function loadEconomy(keepStatus){
   const st=await api('/api/life/economy',{});
   const box=$('eco-grid');if(!box)return;
   const working=st.work&&st.work.name?st.work.name:'空闲';
@@ -458,7 +458,7 @@ async function loadEconomy(){
       if(pick && confirm('用掉「'+pick.name+'」吗？')) ecoAction('use',{item:pick.name});
     };
   }
-  $('eco-status').textContent=st.sleep_state==='asleep'?'她在休息。':'';
+  if(!keepStatus) $('eco-status').textContent=st.sleep_state==='asleep'?'她在休息。':'';
   // 散心状态显示
   $('outing-status').textContent = st.outing ? ('散心中 · ' + (st.outing.scene_name || '')) : '';
 }
@@ -475,7 +475,7 @@ async function ecoAction(action,extra){
       'sleep':'她去休息了。','wake':'叫醒她了，睡了 '+Number(res.hours||0).toFixed(1)+' 小时。',
       'buy':'买了'+String(res.name||'')+'。'}[action]||'好了。';
     $('eco-status').textContent=msg;
-    await loadEconomy();
+    await loadEconomy(true);   // 保留刚写的成功提示，别被状态覆盖
   }catch(e){$('eco-status').textContent='没成：'+e.message}
   finally{window.__ecoBusy=false}
 }

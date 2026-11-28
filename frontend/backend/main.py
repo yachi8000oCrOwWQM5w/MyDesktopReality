@@ -1879,7 +1879,7 @@ def _group_state_rules(ids: list[str]) -> str:
     parts = []
     for cid in ids:
         try:
-            st = companion_state.load_for(cid)
+            st = companion_state.decay(companion_state.load_for(cid))
         except Exception:
             continue
         energy = float(st.get('energy', 75) or 0)
@@ -2330,6 +2330,21 @@ def life_state_status() -> Any:
         # 身体状况 → 诗性体感（数值系统的 health 终于和"头有点沉沉的"连通了）
         s['health'] = {'text': str(companion_state.life_snapshot(st).get('health_text') or '还好'),
                        'special': float(st.get('health', 85) or 0) < 55}
+        # 写回 life_state 本体：让 life_state.hint()（prompt 用）和面板看到同一份状态，
+        # 否则随机漂移会把刚覆盖的 location/busy 又改回"书桌前"→ prompt 与面板矛盾。
+        try:
+            ldata = life_store.load()
+            changed = False
+            for key in ('location', 'busy', 'sleep_feel'):
+                val = s.get(key)
+                text = val.get('text') if isinstance(val, dict) else val
+                if text and str(ldata.get(key, '')) != str(text):
+                    ldata[key] = str(text)
+                    changed = True
+            if changed:
+                life_store.save(ldata)
+        except Exception:
+            pass
         return s
     except Exception as exc:
         return JSONResponse(status_code=500, content={"error": str(exc)})
@@ -2486,7 +2501,7 @@ def group_member_states() -> Any:
             cid = str(c.get('id', '') or '')
             if not cid:
                 continue
-            st = companion_state.load_for(cid)
+            st = companion_state.decay(companion_state.load_for(cid))
             work = st.get('work')
             outing = st.get('outing')
             if isinstance(work, dict) and work.get('name'):

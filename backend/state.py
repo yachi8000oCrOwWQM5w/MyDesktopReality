@@ -182,8 +182,15 @@ def decay(state: dict[str, Any]) -> dict[str, Any]:
     else:
         # 醒着时：夜里渐入困意；白天疲劳高且有午睡窗口就眯一会儿
         if night:
-            state['sleep_state'] = 'drowsy' if hour < _night_start(state) + 1 else 'asleep'
-            state['last_sleep'] = now if state['sleep_state'] == 'asleep' else last_sleep
+            # 23 点(作息起点那一小时)是困意；跨过午夜(0 点起)才是真睡着
+            start = _night_start(state)
+            drowsy = (hour == start) if start < 23 else (hour >= start)
+            state['sleep_state'] = 'drowsy' if drowsy else 'asleep'
+            # 只在刚入睡时记一次 last_sleep，之后每次 decay 不能刷新（否则睡再久也算 0 小时）
+            if state['sleep_state'] == 'asleep' and (not last_sleep or cur != 'asleep'):
+                state['last_sleep'] = now
+            else:
+                state['last_sleep'] = last_sleep
         elif _in_window(hour, int(_num(state.get('nap_start'), 13)), int(_num(state.get('nap_end'), 14))) \
              and float(state.get('fatigue', 0) or 0) > 65:
             state['sleep_state'] = 'napping'
@@ -227,6 +234,9 @@ def _settle_sleep(state: dict[str, Any], hours: float) -> None:
     else:
         state['sleep_debt'] = round(debt + max(0.0, 6 - h), 3)
     state['fatigue'] = max(0.0, _num(state.get('fatigue')) - min(60.0, h * 12))
+    # 睡够了就清掉昨夜的熬夜账；没睡够按比例留一点
+    old_late = _num(state.get('late_night'))
+    state['late_night'] = round(0.0 if h >= 6 else max(0.0, old_late - h), 3)
 
 
 def band_of(value: float) -> dict[str, Any]:
@@ -285,6 +295,14 @@ def on_interaction(state: dict[str, Any], mood: str) -> dict[str, Any]:
     state['fatigue'] = min(100.0, _num(state.get('fatigue'), 20.0) + 0.4)
     # 熬夜判定：过了作息时间还在聊天就算熬夜（累计小时，不报数字）
     hour, _ = _clock(state)
+    # 被叫醒：先结算刚才那段睡眠，再进入对话状态（不能直接覆盖，否则睡眠债永远算不出）
+    if str(state.get('sleep_state')) in ('asleep', 'napping'):
+        if state.get('sleep_state') == 'napping':
+            state['energy'] = min(100.0, _num(state.get('energy')) + 20.0)
+            state['fatigue'] = max(0.0, _num(state.get('fatigue')) - 15.0)
+        else:
+            _settle_sleep(state, max(0.0, (time.time() - _num(state.get('last_sleep'))) / 3600))
+        state['manual_sleep'] = False
     if _in_window(hour, _night_start(state), _night_end(state)):
         state['sleep_state'] = 'drowsy'
         prev_chat = _num(state.get('last_interaction'), 0)
@@ -476,6 +494,7 @@ def wake_up(state: dict[str, Any]) -> dict[str, Any]:
         state['energy'] = max(0.0, _num(state.get('energy')) - 5.0)
     state['sleep_state'] = 'awake'
     state['manual_sleep'] = False
+    state['late_night'] = 0.0 if hours >= 6 else round(max(0.0, _num(state.get('late_night')) - hours), 3)
     save(state)
     return {'ok': True, 'hours': round(hours, 2), 'debt': state['sleep_debt']}
 
@@ -484,11 +503,14 @@ def use_item(state: dict[str, Any], item: str) -> dict[str, Any]:
     """用掉背包里的一件东西：吃食回心情/精力，药品回健康体感（只写叙事，不报数字）。"""
     name = str(item or '')
     inv = [x for x in (state.get('inventory') or []) if isinstance(x, dict)]
+    def _qty(x: dict[str, Any]) -> int:
+        try: return int(x.get('qty', 0) or 0)
+        except (TypeError, ValueError): return 0
     found = next((x for x in inv if x.get('name') == name or x.get('id') == name), None)
-    if not found or int(found.get('qty', 0) or 0) <= 0:
+    if not found or _qty(found) <= 0:
         return {'ok': False, 'error': '背包里没有这个'}
-    found['qty'] = int(found.get('qty', 0)) - 1
-    state['inventory'] = [x for x in inv if int(x.get('qty', 0) or 0) > 0]
+    found['qty'] = _qty(found) - 1
+    state['inventory'] = [x for x in inv if _qty(x) > 0]
     # 找商品定义，按 type/名字决定作用（不再只靠"药"字猜）
     item_id = str(found.get('id') or '')
     sc = SHOP_ITEMS.get(item_id) or next((v for v in SHOP_ITEMS.values() if v['name'] == name), {})
