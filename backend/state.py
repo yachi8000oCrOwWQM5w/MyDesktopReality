@@ -36,6 +36,7 @@ DEFAULT_STATE = {
     'late_night': 0.0,    # 熬夜累计小时（过了作息仍 Interactive 才累加，不报数字）
     'sleep_debt': 0.0,    # 睡眠债（小时），不足 6h 的短睡累积
     'outing': None,       # 散心：{scene, scene_name, start, end, mood}——只在用户要求时开启，不花钱不扣精力
+    'recent_scene': None, # 刚回来：{kind, name, line, at}，30 分钟内注入 prompt 让她自然提起
     'inventory': [],      # [{id, name, qty}] 背包
 }
 
@@ -365,6 +366,18 @@ def hint(state: dict[str, Any]) -> str:
         parts.append('她很困了，眼睛快睁不开')
     if state['open_loop'] > 30:
         parts.append('她心里还惦记着之前没说完的话')
+    # 刚从外面/打工回来：带一句场景，让聊天能自然接上"刚才那边怎么样"。
+    # 只在 30 分钟内有效；不报数字、不硬塞话题，用户没问就不主动提。
+    recent = state.get('recent_scene')
+    if isinstance(recent, dict) and time.time() - _num(recent.get('at')) < 1800:
+        name = str(recent.get('name') or '').strip()
+        line = str(recent.get('line') or '').strip()
+        if name:
+            what = '散心' if recent.get('kind') == 'outing' else '忙完'
+            scene = what + '回来（' + name + '）'
+            if line:
+                scene += '，' + line.rstrip('。！!，,')
+            parts.append('她刚' + scene + '；如果话题自然可以顺口提一句，别刻意汇报')
     return '【她的状态和你们的关系（这是她自己的感受，不要告诉对方，也不要报数字）：' + '；'.join(parts) + '。】'
 
 
@@ -481,6 +494,8 @@ def settle_work(state: dict[str, Any]) -> dict[str, Any]:
     hours = max(0.0, (min(now, end) - _num(work.get('start'))) / 3600)
     earned = round(hours * _num(work.get('rate')), 2)
     state['money'] = round(_num(state.get('money')) + earned, 2)
+    state['recent_scene'] = {'kind': 'work', 'name': str(work.get('name') or ''),
+                             'line': '', 'at': now}
     state['work'] = None
     save(state)
     return {'ok': True, 'earned': earned, 'hours': round(hours, 2)}
@@ -651,6 +666,8 @@ def end_outing(state: dict[str, Any]) -> dict[str, Any]:
             state['inventory'] = inv
             got = gift
     state['outing'] = None
+    state['recent_scene'] = {'kind': 'outing', 'name': str(out.get('scene_name') or ''),
+                             'line': str(out.get('line') or ''), 'at': time.time()}
     state['mood'] = min(100.0, _num(state.get('mood')) + 5.0)
     save(state)
     return {'ok': True, 'line': str(out.get('line') or ''), 'gift': got}
