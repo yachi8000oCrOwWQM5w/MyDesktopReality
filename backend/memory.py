@@ -351,17 +351,25 @@ def recall(query: str, config: dict[str, Any], top_k: int = 5) -> list[dict[str,
     if not merged:
         merged = keyword_hits[:top_k]
 
-    # 精排
+    # 精排：rerank 的名次转成加权系数，融进最终 score。
+    # 旧版只按 rerank 顺序重排 merged，紧接着又被下面的 score 排序覆盖——
+    # 等于花了一次网络请求却几乎不影响结果。现在真正参与打分。
     texts = [item['text'] for item in merged]
     order = rerank(query, texts, config.get('rerank', {})) if semantic_on else None
+    rank_bonus: dict[str, float] = {}
     if order:
-        merged = [merged[i] for i in order if i < len(merged)]
+        n = max(1, len(order))
+        for rank, idx in enumerate(order):
+            if 0 <= idx < len(merged):
+                # 第一名 +50%，末名 +0；相对靠前的相关记忆获得温和加成
+                rank_bonus[merged[idx]['id']] = 0.5 * (1 - rank / n)
 
     # 衰减加权：重要度 × 显著性 × 情绪权重，慢衰减类不降权
     for item in merged:
         decay_factor = 0.4 if item.get('decay_class') == 'normal' else 1.0
         emotional = 1.0 + 0.3 * (float(item.get('emotional_weight', 0.5) or 0.5) - 0.5)
-        item['score'] = float(item.get('importance', 0.5)) * float(item.get('salience', 1.0)) * decay_factor * emotional
+        base = float(item.get('importance', 0.5)) * float(item.get('salience', 1.0)) * decay_factor * emotional
+        item['score'] = base * (1.0 + rank_bonus.get(item['id'], 0.0))
     merged.sort(key=lambda item: item['score'], reverse=True)
 
     # 分槽裁剪：每槽有字数预算，防止日程/某类记忆占满前几名
