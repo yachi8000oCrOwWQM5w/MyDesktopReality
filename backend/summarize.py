@@ -193,7 +193,9 @@ def run(config: dict[str, Any], batch_size: int = 20) -> dict[str, Any]:
         return {'ok': False, 'error': '总结模型没有返回有效 JSON'}
 
     events_by_id = {event['id']: event for event in events}
-    saved = save_assertions(result, events_by_id, config.get('embedding', {}))
+    # 语义记忆关闭时不生成向量：不调用 embedding 接口，断言仍照常写入（FTS 关键词检索可用）。
+    embed_cfg = config.get('embedding', {}) if (config.get('memory') or {}).get('enabled', False) else {}
+    saved = save_assertions(result, events_by_id, embed_cfg)
     return {
         'ok': True,
         'processed': len(events),

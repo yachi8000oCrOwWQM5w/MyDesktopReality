@@ -38,6 +38,13 @@ except Exception:
     # 读不到时给最小可用配置，CONFIG_PATH 始终指向 userData
     CFG = {}
 
+# 语义记忆默认关闭：老配置没有这个块时按关闭处理，用户要在设置页显式开启。
+# 关闭时只走 FTS 关键词召回，不调用 embedding/rerank（省钱，也更可预测）。
+if not isinstance(CFG.get('memory'), dict):
+    CFG['memory'] = {'enabled': False}
+else:
+    CFG['memory'].setdefault('enabled', False)
+
 
 def save_config() -> None:
     # 原子写：先写临时文件再替换，避免中途崩溃/断电把 config.json（含密钥）写坏
@@ -685,11 +692,11 @@ def get_settings() -> dict[str, Any]:
 @app.post("/api/settings")
 def update_settings(payload: dict[str, Any]) -> Any:
     try:
-        for key in ("persona", "user_name", "character", "look_triggers", "hotkey", "history_turns", "llm", "asr", "vision", "tts"):
+        for key in ("persona", "user_name", "character", "look_triggers", "hotkey", "history_turns", "llm", "asr", "vision", "tts", "embedding", "rerank", "memory"):
             if key not in payload:
                 continue
             incoming = payload[key]
-            if key in ("llm", "asr", "vision", "tts"):
+            if key in ("llm", "asr", "vision", "tts", "embedding", "rerank"):
                 block = dict(CFG.get(key, {}))
                 for field, value in incoming.items():
                     if field == "api_key" and not str(value or ""):

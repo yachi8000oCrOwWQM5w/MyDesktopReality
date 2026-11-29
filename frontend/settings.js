@@ -58,6 +58,23 @@ function loadSettings(data) {
   setValue('asr-model', data.asr && data.asr.model);
   setValue('vision-base', data.vision && data.vision.base_url);
   setValue('vision-model', data.vision && data.vision.model);
+  const mem = data.memory || {};
+  const embed = data.embedding || {};
+  const rerank = data.rerank || {};
+  document.getElementById('memory-enabled').checked = !!mem.enabled;
+  setValue('embed-base', embed.base_url);
+  setValue('embed-model', embed.model);
+  setValue('rerank-base', rerank.base_url);
+  setValue('rerank-model', rerank.model);
+  const status = document.getElementById('memory-status');
+  if (status) status.textContent = mem.enabled
+    ? ((embed.api_key_configured ? 'Embedding 已配置' : 'Embedding 未配置')
+       + ' · ' + (rerank.api_key_configured ? 'Rerank 已配置' : 'Rerank 未配置'))
+    : '当前关闭（只走关键词检索）';
+  const eh = document.getElementById('embed-key-hint');
+  const rh = document.getElementById('rerank-key-hint');
+  if (eh) eh.textContent = embed.api_key_hint || '';
+  if (rh) rh.textContent = rerank.api_key_hint || '';
   const tts = data.tts || {};
   setValue('tts-provider', tts.provider || 'edge');
   setValue('tts-voice', tts.voice);
@@ -180,6 +197,17 @@ async function save() {
       base_url: document.getElementById('vision-base').value,
       model: document.getElementById('vision-model').value,
       api_key: document.getElementById('vision-key').value
+    },
+    memory: { enabled: document.getElementById('memory-enabled').checked },
+    embedding: {
+      base_url: document.getElementById('embed-base').value.trim(),
+      model: document.getElementById('embed-model').value.trim(),
+      api_key: document.getElementById('embed-key').value
+    },
+    rerank: {
+      base_url: document.getElementById('rerank-base').value.trim(),
+      model: document.getElementById('rerank-model').value.trim(),
+      api_key: document.getElementById('rerank-key').value
     },
     tts: {
       enabled: document.getElementById('tts-enabled').checked,

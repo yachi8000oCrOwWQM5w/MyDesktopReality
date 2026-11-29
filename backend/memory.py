@@ -294,7 +294,7 @@ def recall(query: str, config: dict[str, Any], top_k: int = 5) -> list[dict[str,
 
         # 向量按需取：只有配了 embedding 的 api_key 才值得查（NEW-B-17 思路前置到 SQL 层）
         _vmap: dict[str, Any] = {}
-        if config.get('embedding', {}).get('api_key'):
+        if (config.get('memory') or {}).get('enabled', False) and config.get('embedding', {}).get('api_key'):
             try:
                 _ids = [item['id'] for item in candidates]
                 _vmap = {r['id']: r['vector'] for r in connection.execute(
@@ -322,8 +322,11 @@ def recall(query: str, config: dict[str, Any], top_k: int = 5) -> list[dict[str,
     # 向量召回
     # NEW-B-17: 先确认候选项里确实存在向量再发 embedding 请求。旧库/生成断言时未配
     # embedding 的情况下所有 item['vector'] 都是 None，原来那次付费 HTTP 调用纯属白费。
+    # 语义记忆开关：用户没在设置页显式开启时只走关键词召回，
+    # 不调用 embedding/rerank（省钱、行为可预测）。默认关。
+    semantic_on = bool((config.get('memory') or {}).get('enabled', False))
     vector_hits: list[dict[str, Any]] = []
-    if any(item.get('vector') for item in candidates):
+    if semantic_on and any(item.get('vector') for item in candidates):
         query_vectors = embed([query], config.get('embedding', {}))
         if query_vectors:
             scored = []
@@ -350,7 +353,7 @@ def recall(query: str, config: dict[str, Any], top_k: int = 5) -> list[dict[str,
 
     # 精排
     texts = [item['text'] for item in merged]
-    order = rerank(query, texts, config.get('rerank', {}))
+    order = rerank(query, texts, config.get('rerank', {})) if semantic_on else None
     if order:
         merged = [merged[i] for i in order if i < len(merged)]
 

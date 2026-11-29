@@ -82,6 +82,20 @@
     </fieldset>
 
     <fieldset>
+      <legend>长期记忆（语义检索）</legend>
+      <div class="row"><label>启用语义记忆</label><input id="memory-enabled" type="checkbox" style="flex:none" />
+        <span class="hint" id="memory-status" style="margin:0"></span></div>
+      <div class="hint" style="margin:0 0 8px">开启后，她会用向量相似度找相关记忆、再精排；关闭时只用关键词检索。默认关闭——需要填好下面的 Embedding 与 Rerank 地址才建议开。</div>
+      <div class="row"><label>Embedding 地址</label><input id="embed-base" placeholder="https://.../v1" /></div>
+      <div class="row"><label>Embedding 模型</label><input id="embed-model" placeholder="bge-m3" /></div>
+      <div class="row"><label>Embedding 密钥</label><input id="embed-key" type="password" placeholder="留空则不改" /><span class="keyhint" id="embed-key-hint"></span></div>
+      <div class="row"><label>Rerank 地址</label><input id="rerank-base" placeholder="https://.../v1" /></div>
+      <div class="row"><label>Rerank 模型</label><input id="rerank-model" placeholder="bge-reranker-large" /></div>
+      <div class="row"><label>Rerank 密钥</label><input id="rerank-key" type="password" placeholder="留空则不改" /><span class="keyhint" id="rerank-key-hint"></span></div>
+      <div class="hint" style="margin:6px 0 0">留空即关闭。可以用学校/自建网关（OpenAI 兼容接口）；两项都可以各自独立设置。</div>
+    </fieldset>
+
+    <fieldset>
       <legend>语音识别 ASR</legend>
       <div class="row"><label>API 地址</label><input id="asr-base" /></div>
       <div class="row"><label>模型名</label><input id="asr-model" /></div>
