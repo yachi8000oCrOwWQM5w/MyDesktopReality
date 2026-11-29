@@ -153,12 +153,11 @@ const SIZES = {
   large: [420, 840]
 };
 // 头像模式：缩成一个小头像，仍可拖拽、右键、说话
-const AVATAR_SIZE = [180, 200];
 // 插件可注册新语言（renderer 侧 window.PetLanguages.register 后同步到这里），
 // 右键「说话语言」菜单由内置 + 动态项合成。
 const dynamicLanguages = new Map();
 let winState = {
-  size: 'small', x: null, y: null, avatarMode: false,
+  size: 'small', x: null, y: null,
   muted: false, alwaysOnTop: true, autoStart: false, speakLanguage: 'ja', pokeTts: false, idleTts: true,
   water: 45, rest: 60, sleepRemind: true, idleTalk: 'normal',
   dndFullscreen: true,
@@ -170,7 +169,6 @@ let winState = {
   actionsVisible: 'always', // 快捷按钮显示：always（始终，默认）/ hover（鼠标移到角色上才显示）
   character: 'kanade',
   theme: 'auto',
-  view: 'full', // F-P2-6: 显示方式默认值，启动时会从 window-state.json 恢复
   outfits: {},
   customReminders: []
 };
@@ -211,8 +209,6 @@ try {
     catch (e) { winState.character = 'kanade'; }
   }
   if (['dark', 'light', 'auto'].includes(saved.theme)) winState.theme = saved.theme;
-  // F-P2-6: 恢复上次选择的显示方式，不再重启即丢失
-  if (['full', 'half'].includes(saved.view)) winState.view = saved.view;
   if (saved.outfits && typeof saved.outfits === 'object') winState.outfits = saved.outfits;
   if (['off', 'rare', 'normal', 'often'].includes(saved.idleTalk)) winState.idleTalk = saved.idleTalk;
   if (Array.isArray(saved.customReminders)) winState.customReminders = saved.customReminders;
@@ -221,7 +217,7 @@ try {
 }
 
 function winSize() {
-  return winState.avatarMode ? AVATAR_SIZE : (SIZES[winState.size] || SIZES.medium);
+  return SIZES[winState.size] || SIZES.medium;
 }
 
 function saveState() {
@@ -290,9 +286,6 @@ function sendWindowSize() {
   const bounds = win.getBounds();
   win.webContents.send('window-size', {
     size: winState.size,
-    // F-P2-6: 把显示方式一并交给渲染层（渲染层消费后可调整模型取景）
-    view: winState.view || 'full',
-    avatarMode: !!winState.avatarMode,
     width,
     height,
     extra: Math.max(0, bounds.height - height)
@@ -523,17 +516,6 @@ function openSettings(focusSection) {
   settingsWindow.loadFile(path.join(__dirname, 'settings.html'));
 }
 
-function setAvatarMode(on) {
-  if (!win) return;
-  winState.avatarMode = !!on;
-  const [width, height] = winSize();
-  const fixed = clampPosition(winState.x ?? 0, winState.y ?? 0, [width, height]);
-  winState.x = fixed.x; winState.y = fixed.y;
-  win.setBounds({ x: fixed.x, y: fixed.y, width, height });
-  saveState();
-  sendWindowSize();
-  rebuildMenus();
-}
 
 function changeSize(sizeName) {
   if (!SIZES[sizeName] || !win) return;
@@ -954,12 +936,6 @@ function buildTrayMenu() {
     { label: '设置…', click: () => openSettings() },
     { label: '运行日志…', click: openErrors },
     { type: 'separator' },
-    { label: '显示方式', submenu: radioMenu(
-      [['全身', 'full'], ['半身', 'half']],
-      () => winState.view || 'full',
-      // F-P2-6: 切换后立即通知渲染层，并随 saveState 持久化
-      (v) => { winState.view = v; sendWindowSize(); }
-    ) },
     { label: '大小', submenu: [
       { label: '小', type: 'radio', checked: winState.size === 'small', click: () => { changeSize('small'); rebuildMenus(); } },
       { label: '中', type: 'radio', checked: winState.size === 'medium', click: () => { changeSize('medium'); rebuildMenus(); } },

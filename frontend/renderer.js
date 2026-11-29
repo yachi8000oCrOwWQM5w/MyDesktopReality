@@ -25,7 +25,6 @@ let currentAudio = null;
 let pixiApp = null;
 let live2dModel = null;
 let currentWindowSize = 'medium';
-let avatarMode = false;
 let baseHeight = 480;
 let extraSpace = 0;
 let mouthValue = 0;
@@ -391,19 +390,11 @@ function placeModel() {
   const width = window.innerWidth;
   const height = window.innerHeight;
   const region = activeRegion;
-  let scale = scaleFor(width, baseHeight);
+  const scale = scaleFor(width, baseHeight);
   live2dModel.anchor.set(0, 0);
-  // 头像模式：放大并把头部挪到小窗口中央，只露出脸
-  if (avatarMode) {
-    scale = scale * 1.85;
-    live2dModel.scale.set(scale);
-    live2dModel.x = width / 2 - ((region.x0 + region.x1) / 2) * scale;
-    live2dModel.y = height * 0.82 - region.y0 * scale;
-  } else {
-    live2dModel.scale.set(scale);
-    live2dModel.x = width / 2 - ((region.x0 + region.x1) / 2) * scale;
-    live2dModel.y = height - region.y1 * scale;
-  }
+  live2dModel.scale.set(scale);
+  live2dModel.x = width / 2 - ((region.x0 + region.x1) / 2) * scale;
+  live2dModel.y = height - region.y1 * scale;
   document.title = 'desktop pet';
 }
 
@@ -976,10 +967,13 @@ async function initLive2D(opts) {
         const hello = JSON.parse(raw);
         setTimeout(() => {
           // 气泡要一直留到语音播完：TTS 生成+播放可能要好几秒，固定时长会让字先没、声音后到
-          say(hello.text || '你好。', undefined, hello.ja || '', !!(hello.ja && !muted));
+          // TTS 关闭时不能用 holdUntilVoice：否则气泡进入“等语音”态，
+          // 而语音根本不会播（或被取消），气泡会被 collapseVoiceBubble 立刻收起。
+          const helloWillSpeak = !!(hello.ja && !muted && ttsEnabled);
+          say(hello.text || '你好。', helloWillSpeak ? undefined : 4200, hello.ja || '', helloWillSpeak);
           playFace('face_smile_01', { fade: 0.4, strength: 0.8 }).catch(() => {});
           playBody('w-normal01-nod', { fade: 0.5 }).catch(() => {});
-          if (!muted && hello.ja) speak(hello.ja, hello.ja).catch(() => {});
+          if (helloWillSpeak) speak(hello.ja, hello.ja).catch(() => {});
           scheduleIdleFace(5200);
         }, 550);
       }
@@ -1038,8 +1032,6 @@ if (window.petAPI && window.petAPI.onWindowSize) {
     currentWindowSize = state.size;
     baseHeight = state.height;
     extraSpace = state.extra || 0;
-    avatarMode = !!state.avatarMode;
-    document.body.classList.toggle('avatar-mode', avatarMode);
     if (!pixiApp) return;
     pixiApp.renderer.resize(state.width, state.height + extraSpace);
     placeModel();
@@ -1611,7 +1603,8 @@ if (window.petAPI) {
       const old = currentCharInfo || {};
       const bye = old.goodbye || '那我先走了。';
       const byeJa = old.goodbyeJa || '';
-      const byeWillSpeak = !!(byeJa && !muted);
+      // 和入场台词同理：TTS 没开就别进“等语音”态，否则气泡秒消失
+      const byeWillSpeak = !!(byeJa && !muted && ttsEnabled);
       say(bye, byeWillSpeak ? undefined : 3200, byeJa, byeWillSpeak);
       playBody('w-normal01-nod', { fade: 0.4 }).catch(() => {});
       let byeVoice = Promise.resolve();
