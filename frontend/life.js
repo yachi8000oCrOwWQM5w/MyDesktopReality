@@ -124,6 +124,7 @@
   };
 
   $('openMarket').onclick = () => { if (window.petAPI && window.petAPI.openMarket) window.petAPI.openMarket(); };
+  $('openFinance').onclick = () => { if (window.petAPI && window.petAPI.openFinance) window.petAPI.openFinance(); };
 
   /* ---- tab ---- */
   document.querySelectorAll('.tabs button').forEach((b) => {

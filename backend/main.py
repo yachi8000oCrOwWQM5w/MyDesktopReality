@@ -1,5 +1,6 @@
 from __future__ import annotations
 import market
+import finance
 
 import asyncio
 import base64
@@ -2887,27 +2888,43 @@ def cover_voices() -> Any:
     return out
 
 
-# ---------- 和她一起做 FX（回合制 · 纯本地模拟 · 不构成投资建议） ----------
+# ---------- 和她一起做 FX（多货币对 · 回合/实时双模式 · 纯本地） ----------
 @app.get("/api/market/state")
-def market_state() -> Any:
+def market_state(code: str = "USDJPY") -> Any:
     st = companion_state.load()
-    return market.state(market.ensure_market(st))
+    m = market.ensure_market(st)
+    snap = market.state(m, code if code in market.PAIRS else "USDJPY")
+    companion_state.save(st)
+    return snap
 
 
 @app.post("/api/market/advance")
 def market_advance(payload: dict[str, Any]) -> Any:
     st = companion_state.load()
     m = market.ensure_market(st)
-    steps = market.advance(m, int(payload.get('count') or 1))
+    code = str(payload.get('code') or 'USDJPY')
+    if code not in market.PAIRS:
+        return JSONResponse(status_code=400, content={"error": "没有这个货币对"})
+    steps = market.advance(m, code, int(payload.get('count') or 1))
     companion_state.save(st)
-    return {**market.state(m), 'steps': steps}
+    return {**market.state(m, code), 'steps': steps}
+
+
+@app.post("/api/market/mode")
+def market_mode(payload: dict[str, Any]) -> Any:
+    st = companion_state.load()
+    m = market.ensure_market(st)
+    r = market.set_mode(m, str(payload.get('mode') or 'turn'))
+    companion_state.save(st)
+    return r
 
 
 @app.post("/api/market/open")
 def market_open(payload: dict[str, Any]) -> Any:
     st = companion_state.load()
     m = market.ensure_market(st)
-    r = market.open_position(m, str(payload.get('side') or 'long'),
+    r = market.open_position(m, str(payload.get('code') or 'USDJPY'),
+                             str(payload.get('side') or 'long'),
                              float(payload.get('lots') or 1), int(payload.get('lever') or 5))
     if r.get('ok'):
         companion_state.save(st)
@@ -2918,7 +2935,8 @@ def market_open(payload: dict[str, Any]) -> Any:
 def market_close(payload: dict[str, Any]) -> Any:
     st = companion_state.load()
     m = market.ensure_market(st)
-    r = market.close_position(m, float(payload.get('lots') or 0))
+    r = market.close_position(m, str(payload.get('code') or 'USDJPY'),
+                              float(payload.get('lots') or 0))
     if r.get('ok'):
         companion_state.save(st)
     return r
@@ -2931,3 +2949,54 @@ def market_topup(payload: dict[str, Any]) -> Any:
     r = market.top_up(m, float(payload.get('amount') or 100))
     companion_state.save(st)
     return r
+
+
+# ---------- 她的银行与股市（真实 money · 纯本地模拟 · 不构成投资建议） ----------
+@app.get("/api/finance/overview")
+def finance_overview() -> Any:
+    st = companion_state.load()
+    data = finance.overview(st)
+    companion_state.save(st)
+    return data
+
+
+@app.post("/api/finance/bank")
+def finance_bank(payload: dict[str, Any]) -> Any:
+    st = companion_state.load()
+    action = str(payload.get('action') or '')
+    amt = float(payload.get('amount') or 0)
+    if action == 'deposit':
+        r = finance.bank_deposit(st, amt)
+    elif action == 'withdraw':
+        r = finance.bank_withdraw(st, amt)
+    elif action == 'borrow':
+        r = finance.bank_borrow(st, amt, payload.get('collateral') or [])
+    elif action == 'repay':
+        r = finance.bank_repay(st, amt)
+    else:
+        r = {'ok': False, 'error': '未知操作'}
+    if r.get('ok'):
+        companion_state.save(st)
+    return JSONResponse(status_code=400, content=r) if not r.get('ok') else r
+
+
+@app.post("/api/finance/stock")
+def finance_stock(payload: dict[str, Any]) -> Any:
+    st = companion_state.load()
+    code = str(payload.get('code') or '')
+    qty = int(payload.get('qty') or 0)
+    action = str(payload.get('action') or 'buy')
+    r = (finance.stock_buy(st, code, qty, int(payload.get('lever') or 1))
+         if action == 'buy' else finance.stock_sell(st, code, qty))
+    if r.get('ok'):
+        companion_state.save(st)
+    return JSONResponse(status_code=400, content=r) if not r.get('ok') else r
+
+
+@app.post("/api/finance/tick")
+def finance_tick() -> Any:
+    st = companion_state.load()
+    f = finance.ensure_finance(st)
+    finance.advance_market(f, 1)
+    companion_state.save(st)
+    return finance.overview(st)

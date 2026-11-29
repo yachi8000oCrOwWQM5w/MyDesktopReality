@@ -555,6 +555,7 @@ const PANEL_MIN_SIZE = {
   'companion.html':     [720, 820],
   'life.html':          [900, 720],
   'market.html':        [960, 740],
+  'finance.html':       [900, 760],
   'chatlog.html':       [900, 720],
   'plugin-manager.html':[880, 720],
   'group.html':         [1080, 780],
@@ -835,6 +836,7 @@ function buildTrayMenu() {
     { label: '音乐播放器…（本地音乐）', click: () => openPanel('player.html', '音乐播放器', 820, 680) },
     { label: '生活面板…（打工 / 商店 / 背包）', click: () => openPanel('life.html', '生活面板', 900, 720) },
     { label: '一起做点小交易…（FX 模拟 · 纯本地）', click: () => openPanel('market.html', '一起做点小交易', 960, 740) },
+    { label: '她的银行与股市…（用她的钱 · 纯本地）', click: () => openPanel('finance.html', '她的银行与股市', 900, 760) },
     // 所有创作工具收敛到一个子菜单，不再和角色绑定、也不再散在顶层重复出现
     { label: '创作工具箱', submenu: [
       { label: '电子琴…（写谱 / 弹奏 / 导出）', click: () => synthHostRef && synthHostRef.open() },
@@ -1743,6 +1745,7 @@ ipcMain.on('quick-panel', (_event, which) => {
   else if (which === 'shop') openPanel('life.html', '生活面板', 900, 720);
 });
 ipcMain.on('open-market', () => openPanel('market.html', '一起做点小交易', 960, 740));
+ipcMain.on('open-finance', () => openPanel('finance.html', '她的银行与股市', 900, 760));
 
 // 数据目录：读取当前路径 / 选择文件夹 / 保存并迁移
 ipcMain.handle('data-dir:get', () => ({ dir: dataDir.resolve(), configured: dataDir.configuredDir() }));

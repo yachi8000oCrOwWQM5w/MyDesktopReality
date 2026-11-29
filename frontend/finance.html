@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8000">
+<title>她的银行与股市</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:13px/1.6 var(--font);color:var(--text);background:var(--bg)}
+body{display:flex;flex-direction:column;padding:14px 18px;gap:10px}
+h1{font-size:17px;margin:0}
+.sub{color:var(--text-secondary);font-size:11px}
+.warn{color:var(--amber);font-size:11px}
+.tabs{display:flex;gap:6px}
+.tabs button{border:1px solid var(--line);background:transparent;color:var(--text-secondary);border-radius:8px;padding:6px 16px;cursor:pointer;font:inherit}
+.tabs button.on{background:var(--accent-soft);color:var(--accent-strong);border-color:var(--accent)}
+.view{display:none;flex:1;overflow:auto;min-height:0} .view.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:9px;margin-bottom:12px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--surface-solid)}
+.stat .k{font-size:11px;color:var(--text-secondary)} .stat .v{font-size:17px;font-weight:700;margin-top:3px}
+.card{border:1px solid var(--line);border-radius:10px;background:var(--surface-solid);padding:11px 13px;margin-bottom:10px}
+.card h3{margin:0 0 9px;font-size:13px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+button,select,input{font:inherit;color:var(--text)}
+button{border:1px solid var(--line);background:var(--surface-solid);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--surface-solid);border-color:var(--accent)}
+button.up{background:#c0392b;color:#fff;border-color:#c0392b}
+button.down{background:#27865b;color:#fff;border-color:#27865b}
+select,input{padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface-solid)}
+input[type=number]{width:90px}
+.msg{font-size:12px;min-height:18px;color:var(--accent-strong)}
+.up{color:#c0392b}.down{color:#27865b}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line-soft)}
+th{color:var(--text-secondary);font-weight:400;font-size:11px}
+.item{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:5px 0;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.item button{padding:3px 9px;font-size:11px}
+.chart{width:100%;height:110px;display:block}
+</style>
+</head><body>
+<div class="top"><div><h1>她的银行与股市</h1>
+  <div class="sub">用的是她打工赚的钱 · 纯本地模拟 · 和真实行情无关</div></div>
+  <span class="warn">仅娱乐，不构成投资建议</span></div>
+<div class="tabs"><button data-v="bank" class="on">银行</button><button data-v="stock">股市</button></div>
+
+<div class="view on" id="v-bank">
+  <div class="grid" id="bankStats"></div>
+  <div class="card"><h3>存 / 取</h3>
+    <div class="row"><input id="bankAmt" type="number" min="0.01" step="0.01" value="10">
+      <button id="doDeposit" class="primary">存入</button><button id="doWithdraw">取出</button></div>
+    <div class="sub">存款按日利率 0.5% 计息，每天结一次。</div></div>
+  <div class="card"><h3>借款 / 还款</h3>
+    <div class="row"><input id="loanAmt" type="number" min="1" step="1" value="50">
+      <button id="doBorrow">借款</button><button id="doRepay">还款</button></div>
+    <div class="sub">无抵押上限 200 元。可勾选背包物品作抵押提高额度（按商店价 70% 折算），还清自动解锁。</div>
+    <div id="collateral" class="row"></div></div>
+  <div class="card"><h3>她的钱包</h3><div id="bankCash" class="sub"></div></div>
+  <div class="msg" id="bankMsg"></div>
+</div>
+
+<div class="view" id="v-stock">
+  <div class="grid" id="stockStats"></div>
+  <div class="card"><h3>大盘指数 <button id="tick" style="float:right;padding:3px 9px;font-size:11px">推进行情</button></h3>
+    <canvas id="indexChart" class="chart"></canvas></div>
+  <div class="card"><h3>股票</h3><table id="stockList"></table></div>
+  <div class="card"><h3>交易</h3>
+    <div class="row"><select id="stockCode"></select>
+      <input id="stockQty" type="number" min="1" step="1" value="1" placeholder="股数">
+      <select id="stockLever"><option value="1">1倍</option><option value="3">3倍</option><option value="5">5倍</option><option value="10">10倍</option><option value="20">20倍</option></select>
+      <button id="doBuy" class="up">买入</button><button id="doSell" class="down">卖出</button></div>
+    <div class="sub">有 0.1% 手续费（随杠杆略升，封顶保证金 10%）；杠杆借款卖出时自动归还。</div></div>
+  <div class="card"><h3>持仓</h3><div id="stockPos"></div></div>
+  <div class="msg" id="stockMsg"></div>
+</div>
+<script src="theme.js"></script>
+<script src="finance.js"></script>
+</body></html>
