@@ -1412,6 +1412,7 @@ def _attach_images(messages: list[dict[str, Any]], payload: ChatInput) -> None:
 
 @app.post("/api/chat")
 def chat(payload: ChatInput) -> Any:
+    import re  # 局部 re（文件里 parse_reply 也有局部 import，避免遮蔽）
     global pending_screen_b64
     if not payload.text.strip():
         return JSONResponse(status_code=400, content={"error": "空输入"})
@@ -1508,15 +1509,39 @@ def chat(payload: ChatInput) -> Any:
 
     _voice_lang = str(getattr(payload, 'speak_lang', '') or '').strip().lower()
     _sub_lang = str(getattr(payload, 'subtitle_lang', '') or '').strip().lower()
-    # 模型常被人设锚定返回日语，所以两个语言都强制兜底翻译（zh 除外），保证用户选什么就是什么。
+
+    # 先检测模型给的文本是否已是目标语言；对了就直接用，不再翻译。
+    # 这样自定义角色包/改过人设（没有日语口吻）时零额外开销。
+    def _looks_like(text: str, lang: str) -> bool:
+        if not text:
+            return False
+        has_kana = bool(re.search(r'[\u3040-\u30ff]', text))
+        has_hangul = bool(re.search(r'[\uac00-\ud7af]', text))
+        has_han = bool(re.search(r'[\u4e00-\u9fff]', text))
+        has_latin = bool(re.search(r'[a-zA-Z]{2,}', text))
+        if lang == 'ja':
+            return has_kana
+        if lang == 'ko':
+            return has_hangul
+        if lang == 'zh':
+            return has_han and not has_kana and not has_hangul
+        # 拉丁语系（en/fr/de/es）：有拉丁词且无汉字/假名/韩文
+        return has_latin and not has_han and not has_kana and not has_hangul
+
+    voice_text = str(_last_reply_meta.get('voice') or '') or japanese
+
+    # 字幕：模型给的 ja 若已是目标语言直接用，否则翻译（ja 也检测，防模型给英语）
     if _sub_lang and _sub_lang != 'zh':
-        japanese = _translate_to(display_reply, _sub_lang)
+        if not _looks_like(japanese, _sub_lang):
+            japanese = _translate_to(display_reply, _sub_lang)
+    # 语音：模型给的 voice 若已是目标语言直接用，否则翻译
     if _voice_lang and _voice_lang != 'zh':
-        voice_text = _translate_to(display_reply, _voice_lang)
+        if not _looks_like(voice_text, _voice_lang):
+            voice_text = _translate_to(display_reply, _voice_lang)
     elif _voice_lang == 'zh':
-        voice_text = display_reply  # 中文语音直接读主行
+        voice_text = display_reply
     else:
-        voice_text = str(_last_reply_meta.get('voice') or '') or japanese  # 老前端不传时回退 ja
+        voice_text = str(_last_reply_meta.get('voice') or '') or japanese
     result = {"reply": display_reply, "ja": japanese, "voice": voice_text,
               "mood": mood, "looked": looked, "reaction": reaction}
     # 本地确定性指令 + LLM 的 do 合并：本地优先（更可靠），同一 cmd 不重复执行
