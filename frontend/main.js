@@ -271,7 +271,7 @@ const SIZES = {
 const dynamicLanguages = new Map();
 let winState = {
   size: 'small', x: null, y: null,
-  muted: false, alwaysOnTop: true, autoStart: false, speakLanguage: 'ja', pokeTts: false, idleTts: true,
+  muted: false, alwaysOnTop: true, autoStart: false, speakLanguage: 'ja', subtitleLanguage: 'ja', pokeTts: false, idleTts: true,
   water: 45, rest: 60, sleepRemind: true, idleTalk: 'normal',
   dndFullscreen: true,
   powerSave: false,
@@ -294,6 +294,7 @@ try {
   if (typeof saved.muted === 'boolean') winState.muted = saved.muted;
   // 允许已保存的语言（含插件注册过的），空/非法值回退日语
   if (typeof saved.speakLanguage === 'string' && saved.speakLanguage) winState.speakLanguage = saved.speakLanguage;
+  if (typeof saved.subtitleLanguage === 'string' && saved.subtitleLanguage) winState.subtitleLanguage = saved.subtitleLanguage;
   if (typeof saved.pokeTts === 'boolean') winState.pokeTts = saved.pokeTts;
   if (typeof saved.idleTts === 'boolean') winState.idleTts = saved.idleTts;
   if (typeof saved.alwaysOnTop === 'boolean') winState.alwaysOnTop = saved.alwaysOnTop;
@@ -1134,13 +1135,21 @@ function buildTrayMenu() {
         });
       }
     ) },
-    { label: '说话语言', submenu: radioMenu(
-      [['中文', 'zh'], ['日语（推荐）', 'ja'], ['English', 'en']]
+    { label: '副行字幕语言（小字）', submenu: radioMenu(
+      [['日语', 'ja'], ['中文', 'zh'], ['English', 'en'], ['한국어', 'ko']]
         .concat(Array.from(dynamicLanguages.values()).map((l) => [l.label, l.code])),
-      () => winState.speakLanguage, (v) => {
+      () => winState.subtitleLanguage || 'ja', (v) => {
+        winState.subtitleLanguage = v;
+        saveState();
+        if (win && !win.isDestroyed()) win.webContents.send('settings', winState);
+      }
+    ) },
+    { label: '语音朗读语言', submenu: radioMenu(
+      [['日语', 'ja'], ['中文', 'zh'], ['English', 'en'], ['한국어', 'ko']]
+        .concat(Array.from(dynamicLanguages.values()).map((l) => [l.label, l.code])),
+      () => winState.speakLanguage || 'ja', (v) => {
         winState.speakLanguage = v;
         saveState();
-        // 必须广播给渲染层，否则 speakAudio 仍按旧语言取台词/音色（用户反馈"改了语言还是原语言"）
         if (win && !win.isDestroyed()) win.webContents.send('settings', winState);
       }
     ) },

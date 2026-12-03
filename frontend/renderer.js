@@ -17,7 +17,8 @@ let muted = false;
 let pokeTts = false;
 let idleTts = true;
 let pendingImg = null;  // {mime, b64} 待发送的图片
-let speakLanguage = 'ja';
+let speakLanguage = 'ja';       // 语音朗读语言（TTS）
+let subtitleLanguage = 'ja';    // 副行字幕语言（小字），可与语音不同
 let idleLevel = 'normal';
 let audioContext = null;
 let currentAudio = null;
@@ -1199,12 +1200,11 @@ function collapseVoiceBubble() {
 let ttsRequestSeq = 0;
 async function speakAudio(text, japanese, translations) {
   if (muted) { collapseVoiceBubble(); return; }
-  // 按当前朗读语言取台词：中文读主文本，其它语言读对应译文（ja 兼容旧参数）
+  // 单参调用 = text 已是朗读文本（后端 voice 字段），直接用；
+  // 多参调用 = 老接口（text=主行, japanese=译文），按朗读语言取值。
   let spoken = text;
-  if (speakLanguage !== 'zh') {
+  if (japanese !== undefined && speakLanguage !== 'zh') {
     const t = translations || {};
-    // 内置语言（ja/en/ko/fr/de/es）后端已把目标语言译文放进 ja 字段，直接读它；
-    // 只有插件自定义语言才从 translations 取前端补翻译的结果。
     const BUILTIN = ['ja', 'en', 'ko', 'fr', 'de', 'es'];
     spoken = (BUILTIN.includes(speakLanguage) ? japanese : t[speakLanguage]) || japanese || text;
   }
@@ -1441,12 +1441,14 @@ async function sendChat(text) {
         value: ('文件大小 ' + (fileData.text || '').length + ' 字，' + (question || '让我看看').slice(0, 80)).slice(0, 200)
       }).catch(() => {});
     }
-    const chatPayload = { text: chatText, want_look: false, screen_desc: '', speak_lang: speakLanguage || '' };
+    const chatPayload = { text: chatText, want_look: false, screen_desc: '',
+                          speak_lang: speakLanguage || '', subtitle_lang: subtitleLanguage || '' };
     if (img) { chatPayload.image_b64 = img.b64; chatPayload.image_mime = img.mime; }
     const data = await postJson('/api/chat', chatPayload);
     if (data.silent) return;  // 她选择不说话（晚安死循环拦截等）
     const reply = data.reply || '';
-    let japanese = data.ja || '';
+    let japanese = data.ja || '';           // 副行字幕（字幕语言）
+    const voiceText = String(data.voice || '') || japanese;  // 语音朗读文本（语音语言），可与副行不同
     // 内置语言（ja/en/ko/fr/de/es）后端已在 ja 字段直接给目标语言译文，不用再翻译。
     // 只有插件注册的自定义语言才需要前端补一次翻译。
     let translations = null;
@@ -1508,9 +1510,9 @@ async function sendChat(text) {
       showReaction(data.reaction);
     }
 
-    if (ttsEnabled && japanese) {
+    if (ttsEnabled && voiceText) {
       try {
-        await speakAudio(japanese);
+        await speakAudio(voiceText);
       } catch (error) {
         collapseVoiceBubble();  // 确保等语音的气泡不会因为失败而挂到超时
         setHint('TTS 失败，先只显示文字：' + error.message);
@@ -1598,6 +1600,7 @@ if (window.petAPI) {
     if (typeof value.sleepRemind === 'boolean') remindSettings.sleepRemind = value.sleepRemind;
     // 多语言：接受注册表里的任意语言（含插件注册的）
     if (typeof value.speakLanguage === 'string' && (!window.PetLanguages || window.PetLanguages.get(value.speakLanguage))) speakLanguage = value.speakLanguage;
+    if (typeof value.subtitleLanguage === 'string' && (!window.PetLanguages || window.PetLanguages.get(value.subtitleLanguage))) subtitleLanguage = value.subtitleLanguage;
     if (typeof value.pokeTts === 'boolean') pokeTts = value.pokeTts;
     if (typeof value.autoSticker === 'boolean') autoStickerOn = value.autoSticker;
     if (typeof value.idleTts === 'boolean') idleTts = value.idleTts;
@@ -2064,7 +2067,8 @@ async function checkProactive() {
     const speakResponse = await fetch(API_BASE + '/api/proactive/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hint: data.hint, kind: data.kind, key: data.key || '', speak_lang: speakLanguage || '' })
+      body: JSON.stringify({ hint: data.hint, kind: data.kind, key: data.key || '',
+                             speak_lang: speakLanguage || '', subtitle_lang: subtitleLanguage || '' })
     });
     const result = await speakResponse.json();
     if (!result.reply || result.rejected) {
@@ -2078,11 +2082,12 @@ async function checkProactive() {
     // F-P2-20: 确认拿到有效回复后再刷新，避免 rejected 时白白占用 3 分钟主动说话窗口
     lastPetSpeechAt = Date.now();
     const ja = result.ja || '';
+    const voiceLine = String(result.voice || '') || ja;
     const willSpeak = !!(ttsEnabled && !muted);
     say(result.reply, 7000, ja, willSpeak);
     react('soft');
     if (willSpeak) {
-      try { await speakAudio(result.reply, ja); } catch (error) { collapseVoiceBubble(); }
+      try { await speakAudio(voiceLine); } catch (error) { collapseVoiceBubble(); }
     }
   } catch (error) {}
 }
