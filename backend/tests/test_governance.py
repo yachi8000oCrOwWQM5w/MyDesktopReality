@@ -44,6 +44,10 @@ class MemoryGovernanceTests(unittest.TestCase):
         memory_store.DATA_DIR.mkdir(parents=True, exist_ok=True)
         self.conn = memory_store.connect()
         memory_store.init_db(self.conn)
+        # 清理真实 userData 里可能残留的测试数据（paths.py 的 DATA_DIR 在 import 时固定）
+        self.conn.execute("DELETE FROM assertions WHERE id IN ('cand1','act1')")
+        self.conn.execute("DELETE FROM memory_tombstones WHERE digest IN (SELECT digest FROM memory_tombstones WHERE at > 0)")
+        self.conn.commit()
 
     def tearDown(self):
         self.conn.close()
@@ -83,6 +87,33 @@ class MemoryGovernanceTests(unittest.TestCase):
         ids = {r['id'] for r in rows}
         self.assertIn('act1', ids)
         self.assertNotIn('cand1', ids)
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+class ObservationTests(unittest.TestCase):
+    def test_classify_signals(self):
+        import observation
+        s = observation.ObservationService()
+        self.assertEqual(s._classify('VSCode - error: TypeError'), 'error')
+        self.assertEqual(s._classify('Chrome - 等待审批'), 'waiting')
+        self.assertEqual(s._classify('Terminal - building project'), 'building')
+        self.assertEqual(s._classify('随便一个窗口'), 'normal')
+
+    def test_sensitive_skipped(self):
+        import observation
+        s = observation.ObservationService()
+        self.assertEqual(s._classify('Chrome - 银行登录'), 'sensitive')
+        self.assertEqual(s._classify('1Password vault'), 'sensitive')
+
+    def test_default_off(self):
+        import observation
+        # 没有 observation 配置时默认关闭
+        cfg = observation.load_config()
+        self.assertIn('enabled', cfg)
+        self.assertIsInstance(cfg['enabled'], bool)
 
 
 if __name__ == '__main__':

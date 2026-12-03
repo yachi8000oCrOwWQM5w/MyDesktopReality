@@ -75,6 +75,10 @@ function loadSettings(data) {
   const rh = document.getElementById('rerank-key-hint');
   if (eh) eh.textContent = embed.api_key_hint || '';
   if (rh) rh.textContent = rerank.api_key_hint || '';
+  const obs = data.observation || {};
+  document.getElementById('observation-enabled').checked = !!obs.enabled;
+  setValue('observation-interval', obs.interval_s || 60);
+  setValue('observation-retention', obs.retention_h || 48);
   const tts = data.tts || {};
   setValue('tts-provider', tts.provider || 'edge');
   setValue('tts-voice', tts.voice);
@@ -199,6 +203,11 @@ async function save() {
       api_key: document.getElementById('vision-key').value
     },
     memory: { enabled: document.getElementById('memory-enabled').checked },
+    observation: {
+      enabled: document.getElementById('observation-enabled').checked,
+      interval_s: Number(document.getElementById('observation-interval').value) || 60,
+      retention_h: Number(document.getElementById('observation-retention').value) || 48
+    },
     embedding: {
       base_url: document.getElementById('embed-base').value.trim(),
       model: document.getElementById('embed-model').value.trim(),
@@ -637,6 +646,19 @@ async function loadCharVoices() {
 
 const cvRefresh = document.getElementById('char-voice-refresh');
 if (cvRefresh) cvRefresh.addEventListener('click', loadCharVoices);
+
+const obsBriefBtn = document.getElementById('observation-brief');
+if (obsBriefBtn) obsBriefBtn.addEventListener('click', async () => {
+  const out = document.getElementById('observation-brief-out');
+  try {
+    const r = await fetch(API_BASE + '/api/observation/brief?hours=2');
+    const d = await r.json();
+    if (!d.records) { out.textContent = '最近 2 小时还没有观察记录。'; return; }
+    const apps = (d.apps || []).map((a) => a.app + ' ' + a.count + '次').join('、');
+    const sigs = (d.signals || []).map((s) => s.kind + '：' + s.title).join('\n');
+    out.textContent = '共 ' + d.records + ' 条记录。常用：' + apps + (sigs ? '\n关键事件：\n' + sigs : '');
+  } catch (e) { out.textContent = '读取失败：' + e.message; }
+});
 
 initPaint();
 load();

@@ -45,6 +45,14 @@ if not isinstance(CFG.get('memory'), dict):
 else:
     CFG['memory'].setdefault('enabled', False)
 
+# 屏幕感知默认关闭：老配置没有这个块时按关闭处理。
+if not isinstance(CFG.get('observation'), dict):
+    CFG['observation'] = {'enabled': False, 'interval_s': 60, 'retention_h': 48}
+else:
+    CFG['observation'].setdefault('enabled', False)
+    CFG['observation'].setdefault('interval_s', 60)
+    CFG['observation'].setdefault('retention_h', 48)
+
 
 def save_config() -> None:
     # 原子写：先写临时文件再替换，避免中途崩溃/断电把 config.json（含密钥）写坏
@@ -114,6 +122,7 @@ async def local_origin_guard(request, call_next):
 
 
 import providers as provider_store
+import observation as observation_store
 import errors as errors
 import characters as character_store
 import memory as memory_store
@@ -725,7 +734,7 @@ def get_settings() -> dict[str, Any]:
 @app.post("/api/settings")
 def update_settings(payload: dict[str, Any]) -> Any:
     try:
-        for key in ("persona", "user_name", "character", "look_triggers", "hotkey", "history_turns", "llm", "asr", "vision", "tts", "embedding", "rerank", "memory"):
+        for key in ("persona", "user_name", "character", "look_triggers", "hotkey", "history_turns", "llm", "asr", "vision", "tts", "embedding", "rerank", "memory", "observation"):
             if key not in payload:
                 continue
             incoming = payload[key]
@@ -2562,6 +2571,46 @@ def chatlog_delete(payload: dict[str, Any]) -> Any:
         return JSONResponse(status_code=500, content={"error": str(exc)})
 
 
+@app.get("/api/observation/brief")
+def observation_brief(hours: int = 2) -> Any:
+    """屏幕感知简报：这段时间用了哪些 app、有哪些关键信号。"""
+    return observation_store.brief(max(1, min(24, hours)))
+
+
+@app.get("/api/observation/recent")
+def observation_recent(limit: int = 30) -> Any:
+    return {"items": observation_store.recent(2, max(1, min(100, limit)))}
+
+
+@app.post("/api/observation/start")
+def observation_start() -> Any:
+    cfg = observation_store.load_config()
+    if not cfg['enabled']:
+        return {"ok": False, "error": "屏幕感知未开启（设置里勾选后才生效）"}
+    observation_store.observation_service.start()
+    return {"ok": True, "interval_s": cfg['interval_s']}
+
+
+@app.post("/api/observation/stop")
+def observation_stop() -> Any:
+    observation_store.observation_service.stop()
+    return {"ok": True}
+
+
+@app.get("/api/observation/debug")
+def observation_debug() -> Any:
+    """诊断：探针原始返回 + 配置 + 线程状态。"""
+    cfg = observation_store.load_config()
+    probe = observation_store.observation_service._probe()
+    return {
+        'config': cfg,
+        'probe': probe,
+        'thread_alive': bool(observation_store.observation_service._thread
+                             and observation_store.observation_service._thread.is_alive()),
+        'script_exists': observation_store.SCRIPT.exists()
+    }
+
+
 @app.get("/api/memory/candidates")
 def memory_candidates() -> Any:
     """待确认的候选记忆：LLM 从对话提炼但还没生效的。"""
@@ -3112,3 +3161,11 @@ def finance_tick() -> Any:
     finance.advance_market(f, 1)
     companion_state.save(st)
     return finance.overview(st)
+
+
+# 屏幕感知：配置开启时随服务启动后台采集（默认关闭，不影响老用户）。
+try:
+    if observation_store.load_config()['enabled']:
+        observation_store.observation_service.start()
+except Exception:
+    pass

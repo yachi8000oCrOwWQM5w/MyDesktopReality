@@ -20,14 +20,15 @@ try {
   const dstBackend = path.join(root, 'backend');
   if (fs.existsSync(srcBackend)) {
     fs.mkdirSync(dstBackend, { recursive: true });
-    // F-P2-48: 同步前清空目标里旧的 .py，源端删除/改名的模块才不会残留并被打进包
+    // F-P2-48: 同步前清空目标里旧的 .py/.ps1，源端删除/改名的模块才不会残留并被打进包
+    const SYNC_EXT = ['.py', '.ps1'];
     for (const f of fs.readdirSync(dstBackend)) {
-      if (f.endsWith('.py')) {
+      if (SYNC_EXT.some((ext) => f.endsWith(ext))) {
         try { fs.rmSync(path.join(dstBackend, f), { force: true }); } catch (e) {}
       }
     }
     for (const f of fs.readdirSync(srcBackend)) {
-      if (f.endsWith('.py')) fs.copyFileSync(path.join(srcBackend, f), path.join(dstBackend, f));
+      if (SYNC_EXT.some((ext) => f.endsWith(ext))) fs.copyFileSync(path.join(srcBackend, f), path.join(dstBackend, f));
     }
   }
 } catch (e) {

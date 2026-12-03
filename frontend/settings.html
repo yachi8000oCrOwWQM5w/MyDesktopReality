@@ -96,6 +96,16 @@
     </fieldset>
 
     <fieldset>
+      <legend>屏幕感知（默认关闭）</legend>
+      <div class="row"><label>启用</label><input id="observation-enabled" type="checkbox" style="flex:none" /></div>
+      <div class="row"><label>记录间隔</label><input id="observation-interval" type="number" min="30" max="600" step="30" /><span class="hint" style="margin:0">秒，默认 60</span></div>
+      <div class="row"><label>保留时长</label><input id="observation-retention" type="number" min="1" max="168" /><span class="hint" style="margin:0">小时，默认 48</span></div>
+      <div class="hint" style="margin:6px 0 0">开启后只记录前台窗口标题与程序名（不截图、不落盘图片），存到本地数据库，过期自动清理。密码/银行等敏感窗口会被跳过。她会据此在报错、等待、深夜时主动说一句。随时可关。</div>
+      <div class="row" style="margin-top:8px"><label>最近简报</label><button id="observation-brief" type="button" class="secondary">查看这段时间在忙什么</button></div>
+      <div id="observation-brief-out" class="hint" style="margin:6px 0 0;white-space:pre-wrap"></div>
+    </fieldset>
+
+    <fieldset>
       <legend>语音识别 ASR</legend>
       <div class="row"><label>API 地址</label><input id="asr-base" /></div>
       <div class="row"><label>模型名</label><input id="asr-model" /></div>

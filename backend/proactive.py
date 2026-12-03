@@ -137,6 +137,29 @@ class Proactive:
         except Exception:
             pass
 
+        # 屏幕感知信号：只在开启时取，取到就消费一次。
+        # 借鉴 Agentic Complex 的"观察到报错/等待/构建时主动说一句"。
+        try:
+            import observation as observation_store
+            if observation_store.load_config()['enabled']:
+                sig = observation_store.pending_signal()
+                if sig:
+                    kind = sig.get('kind', '')
+                    title = str(sig.get('title', ''))[:80]
+                    hints = {
+                        'error': '你屏幕上好像有个报错，想提醒你看看',
+                        'waiting': '你那边好像在等什么，想问一句',
+                        'building': '你在忙编译/构建，想陪你等一会儿',
+                    }
+                    if kind in hints:
+                        candidates.append({
+                            'kind': 'observation',
+                            'text': hints[kind] + ('（窗口：' + title + '）' if title else ''),
+                            'weight': 3.5
+                        })
+        except Exception:
+            pass
+
         return candidates
 
     def should_speak(self, dnd_busy: bool = False, chat_open: bool = False,
