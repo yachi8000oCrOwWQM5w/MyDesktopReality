@@ -47,6 +47,14 @@ class Proactive:
             self.count_today = int(data.get('count', 0))
             self.fired_today = set(data.get('fired', []))
             self.last_spoken = float(data.get('last_spoken', 0))
+            # 提醒计时器持久化：否则每次重启都从头等 45 分钟，
+            # 用户不长期开机就永远收不到喝水/休息提醒。
+            reminders = data.get('reminders') or {}
+            self._reminder_state = {
+                'water': float(reminders.get('water', 0)),
+                'rest': float(reminders.get('rest', 0)),
+                'sleep': float(reminders.get('sleep', 0)),
+            }
         except Exception:
             pass
 
@@ -57,7 +65,8 @@ class Proactive:
                 'day': self.day,
                 'count': self.count_today,
                 'fired': sorted(self.fired_today),
-                'last_spoken': self.last_spoken
+                'last_spoken': self.last_spoken,
+                'reminders': getattr(self, '_reminder_state', {})
             }, ensure_ascii=False, indent=2), encoding='utf-8')
         except Exception:
             pass
@@ -65,7 +74,22 @@ class Proactive:
     def __init_reminders(self) -> None:
         if hasattr(self, '_reminder_state'):
             return
-        self._reminder_state = {'water': time.time(), 'rest': time.time(), 'sleep': 0}
+        now = time.time()
+        # _load() 已读过持久化时间戳；没读到（全新用户）才从现在开始计时
+        self._reminder_state = {'water': now, 'rest': now, 'sleep': 0}
+
+    def mark_reminder(self, kind: str) -> None:
+        """真正说出口后才重置对应计时器（探测 candidates() 只判断不重置，
+        否则前端忙被 skipped 时这次提醒就永久丢了 45 分钟）。"""
+        self.__init_reminders()
+        now = time.time()
+        if kind == 'water':
+            self._reminder_state['water'] = now
+        elif kind == 'rest':
+            self._reminder_state['rest'] = now
+        elif kind == 'sleep':
+            self._reminder_state['sleep'] = now
+        self._save()
 
     def candidates(self) -> list[dict[str, Any]]:
         self.__init_reminders()
@@ -74,17 +98,19 @@ class Proactive:
         now = time.time()
 
         # 原包固定提醒：喝水 45min / 休息 60min / 熬夜 23:30
+        # 只判断、不重置：真正说出口后由 mark_reminder() 重置，
+        # 否则被前端 busy/skipped 吞掉后要再等 45 分钟。
         if now - self._reminder_state['water'] >= 45 * 60:
-            self._reminder_state['water'] = now
-            candidates.append({'kind': 'reminder', 'text': '该喝水了，顺手提醒一下对方也喝一口', 'weight': 4.0})
+            candidates.append({'kind': 'reminder', 'key': 'water',
+                               'text': '该喝水了，顺手提醒一下对方也喝一口', 'weight': 4.0})
         if now - self._reminder_state['rest'] >= 60 * 60:
-            self._reminder_state['rest'] = now
-            candidates.append({'kind': 'reminder', 'text': '坐了一会儿了，想提醒对方起来活动一下', 'weight': 3.0})
+            candidates.append({'kind': 'reminder', 'key': 'rest',
+                               'text': '坐了一会儿了，想提醒对方起来活动一下', 'weight': 3.0})
         hour = time.localtime(now).tm_hour
         minute = time.localtime(now).tm_min
         if hour == 23 and minute >= 30 and self._reminder_state['sleep'] < now - 24 * 3600:
-            self._reminder_state['sleep'] = now
-            candidates.append({'kind': 'reminder', 'text': '很晚了，想催对方早点休息', 'weight': 5.0})
+            candidates.append({'kind': 'reminder', 'key': 'sleep',
+                               'text': '很晚了，想催对方早点休息', 'weight': 5.0})
 
         # 到点提醒：今天/明天的安排，作为高权重候选
         import datetime

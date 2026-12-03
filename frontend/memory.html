@@ -6,7 +6,15 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000" />
 <title>记忆面板</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--line:#e2e7ec;--text:#2b3035;--muted:#7b848d;--blue:#4a7894;--blue-soft:#eaf2f6;--green:#3b7c56;--green-soft:#eaf5ee;--amber:#a1682c;--amber-soft:#fbf1e5}
+:root{--bg:#f6f7f9;--card:#fff;--soft:#fafbfc;--chip:#e7eff4;--line:#e2e7ec;--text:#2b3035;--muted:#5d6b77;--blue:#4a7894;--blue-soft:#eaf2f6;--green:#3b7c56;--green-soft:#eaf5ee;--amber:#a1682c;--amber-soft:#fbf1e5}
+/* 深色主题：面板也要跟着变，否则外层深色+面板白底+浅字色会很难看 */
+[data-theme="dark"]{--bg:#1c2128;--card:#242b33;--soft:#2a323b;--chip:#35404b;--line:#39434e;--text:#e3e8ed;--muted:#a3b0bb;--blue:#7fb4d4;--blue-soft:#2c3f4d;--green:#79c99a;--green-soft:#283e33;--amber:#d9a869;--amber-soft:#443727}
+[data-theme="dark"] .topbar,[data-theme="dark"] .tabs{background:var(--card)}
+[data-theme="dark"] .stat,[data-theme="dark"] .panel,[data-theme="dark"] .list-item,[data-theme="dark"] .recent-item,[data-theme="dark"] .bucket{background:var(--card);border-color:var(--line)}
+[data-theme="dark"] button{color:var(--text);border-color:var(--line);background:var(--soft)}
+[data-theme="dark"] button.primary{background:var(--blue);border-color:var(--blue);color:#10202b}
+[data-theme="dark"] .tabs button.on{color:var(--blue);border-bottom-color:var(--blue)}
+[data-theme="dark"] .meta,[data-theme="dark"] .sub,[data-theme="dark"] .desc,[data-theme="dark"] .k{color:var(--muted)}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;min-height:100%;font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:13px}
 button,input{font-family:inherit;font-size:12px}
@@ -49,12 +57,13 @@ main{padding:16px 22px 42px}
 .panel-head h2{font-size:14px;font-weight:600;margin:0}
 .panel-head .sub{font-size:11px;color:var(--muted)}
 .entries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.entry{display:flex;gap:11px;align-items:center;text-align:left;border:1px solid #e5eaf0;background:#fafbfc;border-radius:11px;padding:12px 13px;min-height:74px}
+.entry{display:flex;gap:11px;align-items:center;text-align:left;border:1px solid var(--line);background:var(--soft);border-radius:11px;padding:12px 13px;min-height:74px}
 .entry:hover{border-color:var(--blue);background:var(--blue-soft)}
-.entry .num{width:30px;height:30px;border-radius:8px;background:#e7eff4;color:var(--blue);display:flex;align-items:center;justify-content:center;font-size:11px;flex:none}
-.entry .body{min-width:0}
-.entry .title{font-size:13px;font-weight:600}
-.entry .desc{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.45}
+.entry .num{width:30px;height:30px;border-radius:8px;background:var(--chip);color:var(--blue);display:flex;align-items:center;justify-content:center;font-size:11px;flex:none}
+.entry .body{min-width:0;display:block;flex:1}
+/* 标题与描述分行：原来是 inline span，margin-top 不生效导致大小字连在一起 */
+.entry .title{display:block;font-size:13px;font-weight:600;line-height:1.5}
+.entry .desc{display:block;font-size:11px;color:var(--muted);margin-top:4px;line-height:1.5}
 .recent{display:flex;flex-direction:column;gap:8px}
 .recent-item{border:1px solid #e7ebef;border-radius:10px;padding:10px 11px;background:#fafbfc}
 .recent-item .meta{font-size:11px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}

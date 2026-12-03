@@ -359,6 +359,21 @@ function showChatButton() {
   if (moreWrap) moreWrap.classList.add('show');
 }
 
+// 鼠标是否落在快捷按钮（含 ⋯ 展开菜单）区域内。
+// 悬停显示模式下按钮平时 pointer-events:none，窗口又是穿透的，
+// 必须把按钮区域也算作命中，否则鼠标永远碰不到按钮、按钮也就永远出不来。
+function overActionButton(x, y) {
+  const ids = ['chatBtn', 'callBtn', 'moreBtn', 'moreMenu'];
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const r = el.getBoundingClientRect();
+    // ⋯ 菜单即使收起也占位判断：hover 时它会展开
+    if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return true;
+  }
+  return false;
+}
+
 async function postJson(path, body) {
   // F-P2-17: 60 秒超时，避免后端卡住时请求永久 pending
   const response = await fetch(API_BASE + path, {
@@ -1760,9 +1775,20 @@ window.addEventListener('mousemove', (event) => {
     if (draggingPet) window.petAPI.dragMove();
     return;
   }
-  const hit = hitTest(event.clientX, event.clientY);
+  const onButton = overActionButton(event.clientX, event.clientY);
+  const hit = onButton || hitTest(event.clientX, event.clientY);
   setIgnoreMouse(!hit);
-  if (hit) showChatButton();
+  if (hit) {
+    showChatButton();
+    // 悬停显示模式：mouseenter 在鼠标穿透窗口上不可靠，
+    // 直接在命中角色像素/按钮区域时加 pet-hovered，让按钮浮出来。
+    document.body.classList.add('pet-hovered');
+    clearTimeout(window.__petHoverTimer);
+  } else if (document.body.classList.contains('actions-hover')) {
+    // 离开角色后延迟收起，避免鼠标移向按钮的途中按钮消失
+    clearTimeout(window.__petHoverTimer);
+    window.__petHoverTimer = setTimeout(() => document.body.classList.remove('pet-hovered'), 600);
+  }
 });
 
 window.addEventListener('contextmenu', (event) => {
@@ -2033,7 +2059,7 @@ async function checkProactive() {
     const speakResponse = await fetch(API_BASE + '/api/proactive/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hint: data.hint, kind: data.kind, key: data.key || '' })
+      body: JSON.stringify({ hint: data.hint, kind: data.kind, key: data.key || '', speak_lang: speakLanguage || '' })
     });
     const result = await speakResponse.json();
     if (!result.reply || result.rejected) {

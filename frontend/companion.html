@@ -155,7 +155,7 @@ main{padding:16px 22px 42px}
 <body>
 <header class="topbar">
   <div>
-    <span class="eyebrow">宵崎奏 · 本地陪伴</span>
+    <span class="eyebrow" id="who-label">本地陪伴</span>
     <h1>陪伴总览</h1>
     <p id="headline">她今天怎么样，心里装着什么</p>
   </div>
@@ -496,6 +496,11 @@ async function load(){
   $('dream-text').textContent=daily.dream||'还没做过梦。';
   $('recent-memory').innerHTML=(memory.assertions||[]).length?(memory.assertions||[]).slice(0,8).map(a=>
     '<div class="list-item"><div class="meta">'+esc(KIND[a.kind]||a.kind)+' · 出处 '+(()=>{try{return JSON.parse(a.source_ids||'[]').length+' 条'}catch(e){return '来源读取失败'}})()+'</div><div class="text">'+esc(a.text)+'</div></div>').join(''):'<div class="empty">还没有记忆，聊几句再回来</div>';
+
+  // 角色名跟随当前角色：切角色后这里必须更新，不能写死"宵崎奏"
+  const who=String((pub.character&&pub.character.name)||'').trim();
+  $('who-label').textContent=(who||'她')+' · 本地陪伴';
+  document.title=(who||'她')+' · 陪伴面板';
 
   const tts=pub.tts||{};
   $('ability-grid').innerHTML=

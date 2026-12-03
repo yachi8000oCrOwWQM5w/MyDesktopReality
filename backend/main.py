@@ -1000,15 +1000,17 @@ def build_turn(payload: ChatInput) -> tuple[list[dict[str, Any]], str, bool, lis
             '【最高优先级语言指令】这次对话的 reply 必须完全用' +
             {'en': '英语', 'ja': '日语', 'ko': '韩语', 'fr': '法语', 'de': '德语', 'es': '西班牙语'}.get(_lang, _lang) +
             '书写（即使上面的角色设定是中文写的，那只是描述，不是输出语言）。'
-            'ja 字段仍然是 reply 的中文翻译。'}] if _lang and _lang != 'zh' else []),
+            'ja 字段请写一句与 reply 同语言的简短对照字幕。'}] if _lang and _lang != 'zh' else []),
         # 一次调用同时产出中文台词和日语：省掉二次翻译调用（平均省 6 秒）。
         # 兼容不听 JSON 的网关：解析器已有纯文本兜底。
         {"role": "system", "content": '输出格式：只输出一个 JSON 对象 '
-         + ('{"reply":"角色原声语言台词","ja":"reply 的中文翻译"}' if (_lang or speech_language()) != 'zh'
+         + ('{"reply":"角色原声语言台词","ja":"同语言的简短对照字幕"}' if (_lang or speech_language()) != 'zh'
             else '{"reply":"中文台词","ja":"reply 的自然日语口语"}')
          + ('。' + speech_language_hint(_lang) if (_lang or speech_language()) != 'zh' else '')
-         # 外语角色：ja 字段是中文翻译，不能再要求"日语口吻"，否则模型会把日语塞进 reply
-         + ('。ja 是给中文用户看的对照翻译，简短自然。不要输出其他文字、不要括号动作。'
+         # 外语场景：ja 字段直接给同语言的对照字幕，不再要求"中文翻译"。
+         # 原因：前端字幕副行在未翻译时回退到 ja，若 ja 是中文就会出现"切英语却显示中文/日语"。
+         + ('。ja 字段请写一句与 reply 同语言的简短对照字幕（可以措辞稍有不同，但必须是同一种语言）。'
+            '不要输出其他文字、不要括号动作。'
             if (_lang or speech_language()) != 'zh' else
             '。ja 用当前角色的口吻（' + ja_style_hint() + '），简短自然。不要输出其他文字、不要括号动作。')
          # 2026-11-28 第四轮 token 优化：能力清单压缩（约 330 字 → 约 170 字），
@@ -1528,6 +1530,25 @@ def proactive_check(idle_sec: int = 0) -> Any:
     return {"speak": True, "kind": candidate['kind'], "hint": candidate['text'], "key": candidate.get('key', '')}
 
 
+@app.get("/api/proactive/status")
+def proactive_status() -> Any:
+    """诊断：提醒计时器状态与下次触发的剩余秒数。"""
+    # 确保计时器已初始化（candidates() 内部会调 __init_reminders）
+    if not hasattr(proactive, '_reminder_state'):
+        try: proactive.candidates()
+        except Exception: pass
+    state = getattr(proactive, '_reminder_state', {})
+    now = __import__('time').time()
+    def left(key: str, period: int) -> int:
+        return max(0, int(period - (now - float(state.get(key, 0)))))
+    return {
+        'water_in_s': left('water', 45 * 60),
+        'rest_in_s': left('rest', 60 * 60),
+        'sleep_in_s': left('sleep', 24 * 3600),
+        'count_today': proactive.count_today
+    }
+
+
 @app.post("/api/proactive/speak")
 def proactive_speak(payload: dict[str, str]) -> Any:
     hint = str(payload.get('hint', ''))[:300]   # 防止伪造超长/注入文本烧 token
@@ -1550,8 +1571,11 @@ def proactive_speak(payload: dict[str, str]) -> Any:
         {'role': 'user', 'content': '（系统：现在没有人在跟你说话。' + hint + '。用一句很短、自然的话说出来，像是她自己想到什么随口说一句。'
          '只写你自己的感受和正在做的事，不要凭空编出猫狗、窗外天气、快递外卖、来电、出门这类此刻场景里没有的东西。'
          '不要说「系统」「提示」这类词，不要打电话或做程序不支持的事。）'},
-        {'role': 'system', 'content': '输出格式：只输出一个 JSON 对象 {"reply":"中文台词","ja":"这句的自然日语口语"}。'
-         'ja 用当前角色的口吻（' + ja_style_hint() + '），简短自然。不要输出其他文字。'}
+        {'role': 'system', 'content': '输出格式：只输出一个 JSON 对象 {"reply":"台词","ja":"对照字幕"}。'
+         + ('reply 必须完全用' + {'en':'英语','ja':'日语','ko':'韩语','fr':'法语','de':'德语','es':'西班牙语'}.get(str(payload.get('speak_lang') or ''), str(payload.get('speak_lang') or ''))
+            + '书写；ja 写一句与 reply 同语言的简短对照字幕。' if str(payload.get('speak_lang') or '') and str(payload.get('speak_lang')) != 'zh'
+            else 'reply 用中文台词，ja 用当前角色的口吻（' + ja_style_hint() + '）写自然日语口语。')
+         + '简短自然，不要输出其他文字、不要括号动作。'}
     ]
     try:
         raw = call_purpose('proactive', messages).strip()
@@ -1602,6 +1626,9 @@ def proactive_speak(payload: dict[str, str]) -> Any:
         pass  # 判不了就放行，不让她失语
 
     proactive.mark_spoken(kind, str(payload.get('key', '')))
+    # 提醒类话题真正说出口后才重置计时器（探测阶段不重置，避免被 busy 吞掉）
+    if kind == 'reminder':
+        proactive.mark_reminder(str(payload.get('key', '')))
     # 复查 P2-2：把第四轮生成的 ja 一并记入 speech.jsonl（record 第三参就是 japanese）
     speech_context.record(reply, 'proactive', ja)
     return {"reply": reply, "ja": ja, "kind": kind}
