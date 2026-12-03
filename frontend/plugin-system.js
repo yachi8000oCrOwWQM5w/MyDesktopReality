@@ -153,6 +153,10 @@ class PluginHost {
   // 插件卸载共用清理：停定时器/菜单/窗口/IPC handler/事件监听。
   // disable() 与 enable() 失败路径都走这里，保证两边行为一致。
   _teardown(id, entry) {
+    // 清掉插件注册的换装，避免停用/启用失败后右键菜单残留失效衣服
+    if (this.pet && this.pet.clearOutfits) {
+      try { this.pet.clearOutfits(id); } catch (e) {}
+    }
     this._disposeEntry(entry);
     for (const ch of entry.ipc || []) {
       this._ipcHandlers.delete(ch);

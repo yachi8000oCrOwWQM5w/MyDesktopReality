@@ -153,6 +153,17 @@ const OUTFITS = {
     { key: 'school', label: '校服', model: 'assets/model/toya_school/v2_12_touya_uniform_t04.model3.json' },
     { key: 'unit', label: '队服', model: 'assets/model/toya_unit/v2_12_touya_unit_t08.model3.json' },
     { key: 'auto', label: '自动（工作日白天校服）', model: '' }
+  ],
+  ichika: [
+    { key: 'default', label: '常服', model: 'assets/model/ichika/01ichika_clothes2_4_t06.model3.json' },
+    { key: 'school', label: '校服', model: 'assets/model/ichika_school/v2_01ichika_school_t03.model3.json' },
+    { key: 'unit', label: '队服', model: 'assets/model/ichika_unit/01ichika_unit2_t02.model3.json' },
+    { key: 'auto', label: '自动（工作日白天校服）', model: '' }
+  ],
+  kanade: [
+    { key: 'default', label: '常服', model: 'assets/model/kanade/v2_17kanade_casual_t06.model3.json' },
+    { key: 'school', label: '校服', model: 'assets/model/kanade_school/v2_17kanade_casual_t06.model3.json' },
+    { key: 'auto', label: '自动（工作日白天校服）', model: '' }
   ]
 };
 // 插件注册的额外换装：不新增角色条目，只给已有角色加衣服。
