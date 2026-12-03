@@ -232,6 +232,14 @@ class PluginHost {
     const api = {
       id, dir: item.dir, dataDir, apiVersion: API_VERSION,
       manifest: item.manifest,
+      // 内置角色模型根目录：插件可 junction 复用 faces/motions（同一角色参数通用）
+      appModelDir: (() => {
+        const candidates = [
+          path.join(__dirname, 'assets', 'model'),
+          path.join(__dirname, '..', 'frontend', 'assets', 'model')
+        ];
+        return candidates.find((p) => fs.existsSync(p)) || '';
+      })(),
       host: {
         appId: 'nightcord5',
         // F-P2-22: getSettings().character 是字符串 id，(…||{}).name 恒为 undefined。
