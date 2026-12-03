@@ -114,6 +114,7 @@ async def local_origin_guard(request, call_next):
 
 
 import providers as provider_store
+import errors as errors
 import characters as character_store
 import memory as memory_store
 import cost as cost_store
@@ -289,10 +290,12 @@ def post_json(url: str, headers: dict[str, str], payload: dict[str, Any], timeou
         cost_store.note(cost_kind or _cost_kind(url, payload), str(payload.get('model', '')),
                         time.monotonic() - started, prompt, completion, True)
         return result
-    except Exception:
+    except Exception as exc:
         cost_store.note(cost_kind or _cost_kind(url, payload), str(payload.get('model', '')),
                         time.monotonic() - started, ok=False)
-        raise
+        # HTTPError 的 code 也要参与分类（401/429/404 等）
+        code = getattr(exc, 'code', None)
+        raise errors.classify_failure(f'{code or ""} {exc}') from exc
 
 
 def env_line() -> str:
@@ -401,24 +404,54 @@ def ja_style_hint() -> str:
 
 
 def call_chat(provider: dict[str, Any], messages: list[dict[str, Any]], timeout: int = 45,
-              max_tokens: int = 800, cost_kind: str | None = None) -> str:
+              max_tokens: int = 800, cost_kind: str | None = None,
+              temperature: float | None = None) -> str:
     if not provider.get("api_key"):
-        raise RuntimeError("没有配置 api_key")
+        raise errors.GatewayError('auth_expired', errors.PUBLIC_MESSAGES['auth_expired'], False)
     url = str(provider.get("base_url", "")).rstrip("/") + "/chat/completions"
     result = post_json(
         url,
         {"Authorization": "Bearer " + str(provider["api_key"])},
-        {"model": provider.get("model", ""), "messages": messages, "temperature": 0.85, "max_tokens": max_tokens},
+        {"model": provider.get("model", ""), "messages": messages,
+         "temperature": 0.85 if temperature is None else temperature, "max_tokens": max_tokens},
         timeout,
         cost_kind=cost_kind,
     )
     # 修复 B-P2-14：网关 200+{"error":...} 时原代码只抛 'choices'，错误难排查
     if not isinstance(result, dict) or not isinstance(result.get('choices'), list) or not result['choices']:
-        raise RuntimeError('网关响应缺少 choices：' + str(result)[:300])
+        # 网关 200 + {"error":...} 的情况也归到这里，把错误文本喂给分类器
+        detail = str(result.get('error') or result)[:300]
+        raise errors.classify_failure(detail)
     try:
         return str(result['choices'][0]['message']['content'])
     except (KeyError, IndexError, TypeError) as exc:
-        raise RuntimeError('网关响应结构异常：' + str(result)[:300]) from exc
+        raise errors.GatewayError('bad_response', errors.PUBLIC_MESSAGES['bad_response'], False) from exc
+
+
+# 用途路由：轻任务走小模型（summarizer 槽），省 token。
+# 借鉴 Agentic Complex 的 ROUTES，但不引入它的 13 任务调度器——
+# 我们只有几个明确的轻任务，用这张表就够。
+PURPOSE_ROUTES: dict[str, dict[str, Any]] = {
+    'chat':       {'slot': 'llm',        'temperature': 0.85, 'max_tokens': 800},   # 正常聊天
+    'judge':      {'slot': 'summarizer', 'temperature': 0.1,  'max_tokens': 120},   # 主动发言判断
+    'extract':    {'slot': 'summarizer', 'temperature': 0.2,  'max_tokens': 600},   # 记忆提炼
+    'translate':  {'slot': 'summarizer', 'temperature': 0.3,  'max_tokens': 300},   # 翻译/注音
+    'proactive':  {'slot': 'summarizer', 'temperature': 0.8,  'max_tokens': 300},   # 主动说话生成
+    'group':      {'slot': 'llm',        'temperature': 0.85, 'max_tokens': 200},   # 群聊短回复
+}
+
+
+def call_purpose(purpose: str, messages: list[dict[str, Any]], **overrides: Any) -> str:
+    """按用途选模型档位和推理参数。overrides 可覆盖 max_tokens/timeout 等。"""
+    route = PURPOSE_ROUTES.get(purpose, PURPOSE_ROUTES['chat'])
+    provider = provider_store.get(CFG, route['slot']) or provider_store.get(CFG, 'llm')
+    kwargs: dict[str, Any] = {
+        'max_tokens': route['max_tokens'],
+        'temperature': route['temperature'],
+        'cost_kind': 'chat' if purpose in ('chat', 'group', 'proactive') else 'summary',
+    }
+    kwargs.update(overrides)
+    return call_chat(provider, messages, **kwargs)
 
 
 def screen_rect() -> dict[str, int]:
@@ -1490,7 +1523,7 @@ def proactive_speak(payload: dict[str, str]) -> Any:
          'ja 用当前角色的口吻（' + ja_style_hint() + '），简短自然。不要输出其他文字。'}
     ]
     try:
-        raw = call_chat(provider_store.get(CFG, 'llm'), messages, max_tokens=300).strip()
+        raw = call_purpose('proactive', messages).strip()
     except Exception as exc:
         log_error('主动说话', str(exc))
         return JSONResponse(status_code=502, content={"error": str(exc)})
@@ -1519,14 +1552,16 @@ def proactive_speak(payload: dict[str, str]) -> Any:
         for m in history[-8:]
     ) or '（没有最近对话）'
     try:
-        judge = call_chat(provider_store.get(CFG, 'summarizer') or provider_store.get(CFG, 'llm'), [
+        judge = call_purpose('judge', [
             {'role': 'system', 'content':
                 f'你在审核"{_who}"的一句自言自语。她在电脑前陪用户聊天，没有人在跟她说话。\n'
-                '判断两个条件：\n'
+                '判断三个条件：\n'
                 f'1) 口吻像不像她本人（自然、简短、不客服腔、不自称AI）；\n'
                 '2) 有没有凭空捏造此刻场景里不存在的具体事物——动物、天气、食物、第三方人物、'
                 '交通、出门在外等。注意：如果下面的最近对话里用户提到过某样东西，她接着提就不算捏造。\n'
-                '两个条件都满足才回答"是"，否则回答"否"。只回答一个字。'},
+                '3) 现在真的是开口的好时机吗？注意代价不对等：说错了会打断用户专注、显得烦人；'
+                '不说只少一句话，以后还有机会。所以当"该说"和"不该说"都能自圆其说时，选"不该说"。\n'
+                '三个条件都满足才回答"是"，否则回答"否"。只回答一个字。'},
             {'role': 'user', 'content': '【最近对话】\n' + _context + '\n\n【待审核的话】\n' + reply}
         ], timeout=30, max_tokens=5).strip()
         _j = judge.strip().lower()
@@ -1556,7 +1591,7 @@ def translate_line(payload: dict[str, str]) -> Any:
         text = text[:300]
     target = prompt or to
     try:
-        out = call_chat(provider_store.get(CFG, 'summarizer') or provider_store.get(CFG, 'llm'), [
+        out = call_purpose('translate', [
             {'role': 'system', 'content': (
                 '把用户的中文台词翻成' + target + '。只输出译文本身，不要解释、不要引号、不要原文。'
                 '保持说话人的语气和简短口语感。'
@@ -2527,6 +2562,76 @@ def chatlog_delete(payload: dict[str, Any]) -> Any:
         return JSONResponse(status_code=500, content={"error": str(exc)})
 
 
+@app.get("/api/memory/candidates")
+def memory_candidates() -> Any:
+    """待确认的候选记忆：LLM 从对话提炼但还没生效的。"""
+    try:
+        with memory_store.connect() as connection:
+            rows = connection.execute(
+                '''SELECT id, kind, text, importance, created_at, source_ids
+                   FROM assertions WHERE COALESCE(state,'active')='candidate'
+                   ORDER BY created_at DESC LIMIT 50'''
+            ).fetchall()
+        return {"candidates": [dict(r) for r in rows]}
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"error": str(exc)})
+
+
+@app.post("/api/memory/review")
+def memory_review(payload: dict[str, Any]) -> Any:
+    """确认/拒绝候选记忆。actions: [{id, action: confirm|reject|correct|forget, text?}]"""
+    actions = payload.get('actions') or []
+    if not isinstance(actions, list) or not actions:
+        return JSONResponse(status_code=400, content={"error": "没有操作"})
+    result = []
+    try:
+        with memory_store.connect() as connection:
+            for act in actions:
+                if not isinstance(act, dict):
+                    continue
+                aid = str(act.get('id') or '')
+                op = str(act.get('action') or '')
+                row = connection.execute(
+                    'SELECT id, text, version, state FROM assertions WHERE id = ?', (aid,)
+                ).fetchone()
+                if not row:
+                    result.append({'id': aid, 'ok': False, 'error': 'not_found'})
+                    continue
+                if op == 'confirm':
+                    connection.execute(
+                        "UPDATE assertions SET state='active', authority='trusted', version=version+1 WHERE id=?", (aid,)
+                    )
+                    result.append({'id': aid, 'ok': True, 'action': 'confirm'})
+                elif op == 'reject':
+                    memory_store.add_tombstone(str(row['text'] or ''))
+                    connection.execute(
+                        "UPDATE assertions SET state='rejected', text='' WHERE id=?", (aid,)
+                    )
+                    result.append({'id': aid, 'ok': True, 'action': 'reject'})
+                elif op == 'correct':
+                    new_text = str(act.get('text') or '').strip()
+                    if len(new_text) < 2:
+                        result.append({'id': aid, 'ok': False, 'error': 'empty_text'})
+                        continue
+                    memory_store.add_tombstone(str(row['text'] or ''))
+                    connection.execute(
+                        '''UPDATE assertions SET text=?, state='active', authority='trusted',
+                           version=version+1, vector=NULL, last_mentioned_at=? WHERE id=?''',
+                        (new_text, datetime.now().isoformat(timespec='seconds'), aid)
+                    )
+                    result.append({'id': aid, 'ok': True, 'action': 'correct'})
+                elif op == 'forget':
+                    memory_store.add_tombstone(str(row['text'] or ''))
+                    connection.execute("UPDATE assertions SET state='deleted', text='', visibility='archived' WHERE id=?", (aid,))
+                    result.append({'id': aid, 'ok': True, 'action': 'forget'})
+                else:
+                    result.append({'id': aid, 'ok': False, 'error': 'unknown_action'})
+            connection.commit()
+        return {"results": result}
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"error": str(exc)})
+
+
 @app.get("/api/memory/timeline")
 def memory_timeline(limit: int = 30) -> Any:
     """时间线原文：观察面板的“日内状态变化”与“用户交互影响”。"""
@@ -2565,7 +2670,7 @@ def romaji(payload: dict[str, Any]) -> Any:
     if not text:
         return {"text": ""}
     try:
-        raw = call_chat(provider_store.get(CFG, 'summarizer') or provider_store.get(CFG, 'llm'), [
+        raw = call_purpose('translate', [
             {"role": "system", "content":
              '把下面的日语转成赫本式罗马音。只输出罗马音，不要汉字、不要假名、不要解释、不要引号。'
              '助词は写作 wa、へ写作 e、を写作 o。'},

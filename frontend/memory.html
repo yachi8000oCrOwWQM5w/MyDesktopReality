@@ -166,6 +166,9 @@ main{padding:16px 22px 42px}
 <section id="view-assertions" hidden>
   <section class="panel">
     <div class="panel-head"><h2>最近提炼的断言</h2><span class="sub">资料 · 带出处，可追溯</span></div>
+    <div class="panel-head" style="margin-bottom:8px"><h2>待确认</h2><span class="sub" id="candidate-count"></span></div>
+    <div class="list" id="candidates-list"></div>
+    <div class="panel-head" style="margin:16px 0 8px"><h2>已生效</h2></div>
     <div class="list" id="assertions-list"></div>
   </section>
 </section>
@@ -269,8 +272,24 @@ async function loadCost(){
   }).join(''):'<div class="empty">今天还没有调用记录</div>';
 }
 async function load(){
-  const [dRaw,obsRaw]=await Promise.all([api('/api/memory',{}),api('/api/observability',{})]);
+  const [dRaw,obsRaw,cRaw]=await Promise.all([api('/api/memory',{}),api('/api/observability',{}),api('/api/memory/candidates',{})]);
   const d=dRaw||{},obs=obsRaw||{};
+  const candidates=(cRaw&&cRaw.candidates)||[];
+  $('candidate-count').textContent=candidates.length?candidates.length+' 条待确认':'';
+  $('candidates-list').innerHTML=candidates.length?candidates.map(a=>
+    '<div class="list-item"><div class="meta"><span class="kind">'+esc(KIND[a.kind]||a.kind)+'</span>待确认 · 重要 '+Math.round((a.importance||0)*100)+'%</div>'+
+    '<div class="text">'+esc(a.text)+'</div>'+
+    '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'+
+    '<button class="primary" data-cand="'+esc(a.id)+'" data-act="confirm">记住</button>'+
+    '<button data-cand="'+esc(a.id)+'" data-act="reject">不要</button>'+
+    '<button data-cand="'+esc(a.id)+'" data-act="forget">忘掉</button></div></div>').join(''):
+    '<div class="empty">没有待确认的记忆</div>';
+  $('candidates-list').querySelectorAll('[data-cand]').forEach(btn=>{
+    btn.onclick=async()=>{
+      const ok=await api('/api/memory/review',{actions:[{id:btn.dataset.cand,action:btn.dataset.act}]});
+      if(ok&&ok.results&&ok.results[0]&&ok.results[0].ok){btn.closest('.list-item').remove();load();}
+    };
+  });
   if(!dRaw||!obsRaw)$('tool-status').textContent='部分数据读取失败，显示为未知。';
   const facts=d.core_facts||[];
   const assertions=d.assertions||[];
@@ -299,11 +318,18 @@ async function load(){
     const key=String(a.id||i).replace(/[^a-zA-Z0-9_]/g,'_');
     return '<div class="list-item"><div class="meta"><span class="kind">'+esc(KIND[a.kind]||a.kind)+'</span>重要 '+Math.round((a.importance||0)*100)+'% · 出处 '+ids.length+' 条'+
     (a.occurred_at?' · 发生于 '+esc(String(a.occurred_at).slice(0,10)):'')+'</div><div class="text">'+esc(a.text)+'</div>'+
-    (ids.length?'<button style="margin-top:8px;padding:4px 8px;font-size:11px" data-src="'+key+'">展开原文</button><div id="src-'+key+'"></div>':'')+'</div>'
+    (ids.length?'<button style="margin-top:8px;padding:4px 8px;font-size:11px" data-src="'+key+'">展开原文</button><div id="src-'+key+'"></div>':'')+
+    '<div style="margin-top:6px;display:flex;gap:6px"><button style="padding:4px 8px;font-size:11px" data-forget="'+esc(a.id)+'">忘掉这条</button></div></div>'
   }).join(''):'<div class="empty">还没有提炼的断言</div>';
   $('assertions-list').querySelectorAll('[data-src]').forEach(btn=>{
     const a=assertions.find((x,i)=>String(x.id||i).replace(/[^a-zA-Z0-9_]/g,'_')===btn.dataset.src);
     if(a)btn.onclick=()=>openSources(sourceIds(a.source_ids),btn.dataset.src);
+  });
+  $('assertions-list').querySelectorAll('[data-forget]').forEach(btn=>{
+    btn.onclick=async()=>{
+      const ok=await api('/api/memory/review',{actions:[{id:btn.dataset.forget,action:'forget'}]});
+      if(ok&&ok.results&&ok.results[0]&&ok.results[0].ok)load();
+    };
   });
   const budget=obs.budget||{};
   $('budget-list').innerHTML=Object.keys(BUCKET).map(k=>{

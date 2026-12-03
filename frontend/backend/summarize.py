@@ -122,6 +122,9 @@ def save_assertions(result: dict[str, Any], events_by_id: dict[int, dict[str, An
             text = str(item.get('text', '')).strip()
             if len(text) < 4:
                 continue
+            # 墓碑：用户明确忘掉的内容，LLM 提炼时不能再写回来
+            if memory_store.is_tombstoned(text):
+                continue
             source_ids = [int(x) for x in (item.get('source_ids') or []) if str(x).isdigit()]
             # occurred_at：取证据事件里最早的真实发生时间，不用总结时间
             occurred_at = now
@@ -148,12 +151,15 @@ def save_assertions(result: dict[str, Any], events_by_id: dict[int, dict[str, An
                 connection.execute('UPDATE assertions SET source_ids = ?, last_mentioned_at = ? WHERE id = ?',
                                    (json.dumps(merged), now, assertion_id))
             else:
+                # 信任分档：LLM 从对话里提炼的事实默认是 low_trust/candidate，
+                # 不直接注入 prompt，等用户在记忆面板确认（auto_confirm 可改为直接生效）。
+                auto = bool((config.get('memory') or {}).get('auto_confirm', False))
                 connection.execute(
                     '''INSERT INTO assertions
                        (id, kind, text, importance, salience, decay_class, visibility,
                         mention_policy, source_ids, vector, fingerprint, emotional_weight,
-                        created_at, last_mentioned_at, occurred_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                        created_at, last_mentioned_at, occurred_at, authority, state, version)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                     (
                         assertion_id,
                         str(item.get('kind', 'user')),
@@ -169,7 +175,10 @@ def save_assertions(result: dict[str, Any], events_by_id: dict[int, dict[str, An
                         0.5,
                         now,
                         now,
-                        occurred_at
+                        occurred_at,
+                        'trusted' if auto else 'low_trust',
+                        'active' if auto else 'candidate',
+                        1
                     )
                 )
             saved += 1

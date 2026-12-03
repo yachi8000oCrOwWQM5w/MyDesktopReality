@@ -90,6 +90,11 @@ def _init_schema(connection: sqlite3.Connection) -> None:
             signal TEXT NOT NULL,
             at TEXT NOT NULL
         );
+        -- 内容墓碑：用户忘掉的东西，模型不能自己写回来（normalized_text 的 sha256）
+        CREATE TABLE IF NOT EXISTS memory_tombstones (
+            digest TEXT PRIMARY KEY,
+            at REAL NOT NULL
+        );
         CREATE INDEX IF NOT EXISTS idx_timeline_summarized ON timeline(summarized);
         -- 2026-11-28 第四轮：recall 主查询（visibility+created_at desc limit 100）
         -- 与 proactive 的日程类查询（kind+visibility+created_at）各配一条覆盖索引。
@@ -116,10 +121,18 @@ def _init_schema(connection: sqlite3.Connection) -> None:
         ('supersedes_id', 'TEXT'),
         ('fingerprint', 'TEXT'),
         ('emotional_weight', 'REAL DEFAULT 0.5'),
-        ('last_reinforced_at', 'TEXT')
+        ('last_reinforced_at', 'TEXT'),
+        # 信任分档 + 候选状态（借鉴 Agentic Complex）
+        ('authority', "TEXT DEFAULT 'trusted'"),
+        ('state', "TEXT DEFAULT 'active'"),
+        ('version', 'INTEGER DEFAULT 1')
     ]:
         if column not in existing:
             connection.execute('ALTER TABLE assertions ADD COLUMN ' + column + ' ' + definition)
+    # 老库的既有断言保持可用：默认是 trusted/active（与改造前行为一致）
+    connection.execute("UPDATE assertions SET authority='trusted' WHERE authority IS NULL OR authority=''")
+    connection.execute("UPDATE assertions SET state='active' WHERE state IS NULL OR state=''")
+    connection.execute("UPDATE assertions SET version=1 WHERE version IS NULL OR version=0")
 
     # FTS5 回填 + 同步触发器
     try:
@@ -140,6 +153,45 @@ def _init_schema(connection: sqlite3.Connection) -> None:
         )
     except Exception:
         pass
+
+
+# 记忆治理参数（借鉴 Agentic Complex）
+_LOW_TRUST_MIN = 0.5          # 观察/推断类记忆要够相关才进 prompt
+_RECENT_MENTION_PENALTY = 0.8  # 6 小时内提过的记忆降权，避免车轱辘话
+SELECT_CHARS = 1200           # 单轮注入的记忆总字符预算（含分槽，取更紧的那个）
+
+
+def _normalized(text: str) -> str:
+    import unicodedata
+    return ' '.join(unicodedata.normalize('NFKC', str(text or '')).casefold().split())
+
+
+def add_tombstone(text: str) -> None:
+    """用户忘掉的内容留下墓碑，防止 LLM 之后又把它写回来。"""
+    import hashlib
+    import time as _time
+    clean = _normalized(text)
+    if not clean:
+        return
+    with connect() as connection:
+        connection.execute(
+            'INSERT OR REPLACE INTO memory_tombstones (digest, at) VALUES (?, ?)',
+            (hashlib.sha256(clean.encode('utf-8')).hexdigest(), _time.time())
+        )
+        connection.commit()
+
+
+def is_tombstoned(text: str) -> bool:
+    import hashlib
+    clean = _normalized(text)
+    if not clean:
+        return False
+    with connect() as connection:
+        row = connection.execute(
+            'SELECT 1 FROM memory_tombstones WHERE digest = ?',
+            (hashlib.sha256(clean.encode('utf-8')).hexdigest(),)
+        ).fetchone()
+    return bool(row)
 
 
 def embed(texts: list[str], config: dict[str, Any]) -> list[list[float]] | None:
@@ -251,8 +303,10 @@ def recall(query: str, config: dict[str, Any], top_k: int = 5) -> list[dict[str,
         rows = connection.execute(
             '''SELECT id, kind, text, importance, salience, decay_class, visibility,
                       mention_policy, last_mentioned_at, created_at, fingerprint,
-                      emotional_weight
-               FROM assertions WHERE visibility = 'normal' ORDER BY created_at DESC LIMIT 100'''
+                      emotional_weight, authority, state, version
+               FROM assertions WHERE visibility = 'normal'
+                 AND COALESCE(state, 'active') = 'active'
+               ORDER BY created_at DESC LIMIT 100'''
         ).fetchall()
         candidates = [dict(row) for row in rows]
         if not candidates:
@@ -365,16 +419,34 @@ def recall(query: str, config: dict[str, Any], top_k: int = 5) -> list[dict[str,
                 rank_bonus[merged[idx]['id']] = 0.5 * (1 - rank / n)
 
     # 衰减加权：重要度 × 显著性 × 情绪权重，慢衰减类不降权
+    now_ts = datetime.now()
     for item in merged:
         decay_factor = 0.4 if item.get('decay_class') == 'normal' else 1.0
         emotional = 1.0 + 0.3 * (float(item.get('emotional_weight', 0.5) or 0.5) - 0.5)
         base = float(item.get('importance', 0.5)) * float(item.get('salience', 1.0)) * decay_factor * emotional
-        item['score'] = base * (1.0 + rank_bonus.get(item['id'], 0.0))
+        score = base * (1.0 + rank_bonus.get(item['id'], 0.0))
+        # 信任分档：观察/推断类（low_trust）默认不进 prompt，只在工具检索里用。
+        # 借鉴 Agentic Complex 的 RELEVANT / LOW_TRUST_RELEVANT 双阈值。
+        authority = str(item.get('authority') or 'trusted')
+        item['authority'] = authority
+        if authority == 'low_trust' and score < _LOW_TRUST_MIN:
+            continue
+        # 抗复读：6 小时内提过的降权（对方用 0.8，我们留个系数在配置外，先固定）
+        mentioned = str(item.get('last_mentioned_at') or '')
+        if mentioned:
+            try:
+                if (now_ts - datetime.fromisoformat(mentioned)).total_seconds() < 6 * 3600:
+                    score *= _RECENT_MENTION_PENALTY
+            except (ValueError, TypeError):
+                pass
+        item['score'] = score
+    merged = [x for x in merged if 'score' in x]
     merged.sort(key=lambda item: item['score'], reverse=True)
 
     # 分槽裁剪：每槽有字数预算，防止日程/某类记忆占满前几名
     slot_counts: dict[str, int] = {}
     selected: list[dict[str, Any]] = []
+    total_chars = 0
     for item in merged:
         slot = slot_of(item.get('kind', 'user'), float(item.get('importance', 0.5) or 0.5))
         limit = SLOT_LIMITS.get(slot, 80)
@@ -384,13 +456,17 @@ def recall(query: str, config: dict[str, Any], top_k: int = 5) -> list[dict[str,
         # P-P2-7: 原先 `and selected` 让首条超槽记忆照常入选，打穿分槽预算；
         # 现对每条（含首条）限长，单条最多占满一个槽。
         text = str(item.get('text', ''))
-        if len(text) > limit:
-            text = text[:max(12, limit - 1)] + '…'
+        room = min(limit - used, SELECT_CHARS - total_chars)
+        if room <= 0:
+            break
+        if len(text) > room:
+            text = text[:max(12, room - 1)] + '…（完整见记忆面板）'
             item['text'] = text
         size = len(text)
-        if used + size > limit:
+        if used + size > limit or total_chars + size > SELECT_CHARS:
             continue
         slot_counts[slot] = used + size
+        total_chars += size
         item['slot'] = slot
         selected.append(item)
         if len(selected) >= top_k:
