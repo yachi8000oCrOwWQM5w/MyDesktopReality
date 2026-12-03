@@ -85,6 +85,46 @@ const OUTFITS = {
     { key: 'school', label: '制服', model: 'assets/model/shiho_school/04shiho_uniform2_4_t02.model3.json' },
     { key: 'unit', label: '乐队服', model: 'assets/model/shiho_unit/04shiho_unit2_t03.model3.json' },
     { key: 'auto', label: '自动（工作日白天制服）', model: '' }
+  ],
+  airi: [
+    { key: 'default', label: '常服', model: 'assets/model/airi/v2_07_airi_casual_t07.model3.json' },
+    { key: 'unit', label: '偶像服', model: 'assets/model/airi_unit/07airi_unit2_t07.model3.json' },
+    { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
+  ],
+  haruka: [
+    { key: 'default', label: '常服', model: 'assets/model/haruka/v2_06_haruka_clothes_t05.model3.json' },
+    { key: 'unit', label: '偶像服', model: 'assets/model/haruka_unit/v2_06_haruka_unit_t04.model3.json' },
+    { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
+  ],
+  minori: [
+    { key: 'default', label: '常服', model: 'assets/model/minori/v2_05_minori_casual_t06.model3.json' },
+    { key: 'unit', label: '偶像服', model: 'assets/model/minori_unit/v2_05_minori_unit_t05.model3.json' },
+    { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
+  ],
+  shizuku: [
+    { key: 'default', label: '常服', model: 'assets/model/shizuku/08shizuku_clothes2.model3.json' },
+    { key: 'unit', label: '偶像服', model: 'assets/model/shizuku_unit/08shizuku_unit2.model3.json' },
+    { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
+  ],
+  tsukasa: [
+    { key: 'default', label: '常服', model: 'assets/model/tsukasa/v2_13_tsukasa_casual_t10.model3.json' },
+    { key: 'unit', label: '剧团服', model: 'assets/model/tsukasa_unit/v2_13_tsukasa_unit_t06.model3.json' },
+    { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
+  ],
+  emu: [
+    { key: 'default', label: '常服', model: 'assets/model/emu/v2_14_emu_casual_t07.model3.json' },
+    { key: 'unit', label: '剧团服', model: 'assets/model/emu_unit/v2_14emu_unit2_t05.model3.json' },
+    { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
+  ],
+  nene: [
+    { key: 'default', label: '常服', model: 'assets/model/nene/v2_15_nene_clothes_t06.model3.json' },
+    { key: 'unit', label: '剧团服', model: 'assets/model/nene_unit/v2_15nene_unit2_t06.model3.json' },
+    { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
+  ],
+  rui: [
+    { key: 'default', label: '常服', model: 'assets/model/rui/v2_16rui_casual_t04.model3.json' },
+    { key: 'unit', label: '剧团服', model: 'assets/model/rui_unit/16rui_unit2.model3.json' },
+    { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
   ]
 };
 // 换装列表：内置角色用硬编码表；角色包用包里的 outfits.json；都没有则空。
