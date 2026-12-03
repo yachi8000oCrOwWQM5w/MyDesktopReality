@@ -2394,6 +2394,17 @@ function applyActions() {
   document.documentElement.style.setProperty('--actions-offset', actionsOffsetY + 'px');
   document.body.classList.toggle('actions-hover', actionsVisible === 'hover');
   if (actionsVisible !== 'hover') document.body.classList.remove('pet-hovered');
+  updateMenuDirection();
+}
+
+// ⋯ 菜单展开方向：按钮靠底时菜单朝上（不翻类），靠顶时才加 actions-top 朝下。
+// 必须把用户拖动偏移算进去，否则按钮被拖高后菜单会跑到窗口上方被截断。
+let _winBottomGap = 999;
+function updateMenuDirection() {
+  const winH = document.documentElement.clientHeight || 660;
+  // 菜单 5 项，窄窗口下约 170px，按 240px 估；小窗口一律不翻顶
+  const needDown = _winBottomGap < 145 && winH >= 600 && actionsOffsetY < 40;
+  document.body.classList.toggle('actions-top', needDown);
 }
 
 // 初始化恢复
@@ -2425,9 +2436,31 @@ if (window.petAPI && window.petAPI.onWinBounds) {
     const bottomGap = (b.screenY + b.screenHeight) - (b.y + b.height);
     // 按钮组占约 130px：余量不够就翻到对侧
     document.body.classList.toggle('actions-left', Number.isFinite(rightGap) && rightGap < 145);
-    document.body.classList.toggle('actions-top', bottomGap < 145);
+    // 展开方向交给 updateMenuDirection()（要同时看窗口高度和用户拖动偏移）
+    _winBottomGap = Number.isFinite(bottomGap) ? bottomGap : 999;
+    updateMenuDirection();
   });
 }
+
+// ⋯ 菜单展开后校正位置：菜单是 absolute 定位，按钮被拖高/拖低后可能越出窗口。
+// hover 时量一次，超出就 translateY 拉回来，保证最后一项不被截断。
+(function keepMenuInView() {
+  const wrap = document.getElementById('moreWrap');
+  const menu = document.getElementById('moreMenu');
+  if (!wrap || !menu) return;
+  wrap.addEventListener('mouseenter', () => {
+    // 等 CSS 展开动画走完再量
+    setTimeout(() => {
+      const r = menu.getBoundingClientRect();
+      const vh = window.innerHeight;
+      let dy = 0;
+      if (r.bottom > vh - 6) dy = vh - 6 - r.bottom;
+      else if (r.top < 6) dy = 6 - r.top;
+      menu.style.transform = dy ? 'translateY(' + dy + 'px)' : '';
+    }, 180);
+  });
+  wrap.addEventListener('mouseleave', () => { menu.style.transform = ''; });
+})();
 
 // 悬停显示模式：鼠标进入/离开窗口时切换 class
 window.addEventListener('mouseenter', () => document.body.classList.add('pet-hovered'));
