@@ -1203,7 +1203,10 @@ async function speakAudio(text, japanese, translations) {
   let spoken = text;
   if (speakLanguage !== 'zh') {
     const t = translations || {};
-    spoken = t[speakLanguage] || (speakLanguage === 'ja' ? japanese : '') || text;
+    // 内置语言（ja/en/ko/fr/de/es）后端已把目标语言译文放进 ja 字段，直接读它；
+    // 只有插件自定义语言才从 translations 取前端补翻译的结果。
+    const BUILTIN = ['ja', 'en', 'ko', 'fr', 'de', 'es'];
+    spoken = (BUILTIN.includes(speakLanguage) ? japanese : t[speakLanguage]) || japanese || text;
   }
   const mySeq = ++ttsRequestSeq;
   let data;
@@ -1444,15 +1447,17 @@ async function sendChat(text) {
     if (data.silent) return;  // 她选择不说话（晚安死循环拦截等）
     const reply = data.reply || '';
     let japanese = data.ja || '';
-    // 多语言：当前朗读语言不是中文/日语时，按需翻译成对应语言（插件语言也走这里）
+    // 内置语言（ja/en/ko/fr/de/es）后端已在 ja 字段直接给目标语言译文，不用再翻译。
+    // 只有插件注册的自定义语言才需要前端补一次翻译。
     let translations = null;
-    if (speakLanguage !== 'zh' && speakLanguage !== 'ja' && window.PetTranslation) {
+    const BUILTIN_LANGS = ['zh', 'ja', 'en', 'ko', 'fr', 'de', 'es'];
+    if (speakLanguage !== 'zh' && !BUILTIN_LANGS.includes(speakLanguage) && window.PetTranslation) {
       const lang = (window.PetLanguages && window.PetLanguages.get(speakLanguage)) || {};
       const sub = await window.PetTranslation.translate(reply, speakLanguage, lang.prompt);
       if (sub) {
         translations = translations || {};
         translations[speakLanguage] = sub;
-        japanese = sub;  // 聊天路径的独立渲染把 ja 当作副行，这里复用为当前语言译文
+        japanese = sub;
       }
     }
     const prefix = data.looked ? '[看了一眼屏幕] ' : '';

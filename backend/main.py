@@ -390,16 +390,19 @@ def speech_language() -> str:
     return lang if lang in ("zh", "ja", "en", "ko", "fr", "de", "es") else "zh"
 
 
+_LANG_LABEL = {
+    "en": "英语", "ja": "日语", "ko": "韩语",
+    "fr": "法语", "de": "德语", "es": "西班牙语"
+}
+
+
 def speech_language_hint(override: str = '') -> str:
-    """给 LLM 的"用哪门语言说话"指令；中文角色返回空串（保持原行为）。"""
+    """副行/朗读语言的提示；主行 reply 始终按角色原生语言（中文）写，不动。"""
     lang = str(override or '').strip().lower() or speech_language()
     if lang == "zh":
         return ""
-    labels = {
-        "en": "英语", "ja": "日语", "ko": "韩语",
-        "fr": "法语", "de": "德语", "es": "西班牙语"
-    }
-    return '（注意：这个角色原声说' + labels.get(lang, lang) + '。reply 必须直接用' + labels.get(lang, lang) + '写，保持原作角色的用词习惯和专有名词，不要先写中文。）'
+    label = _LANG_LABEL.get(lang, lang)
+    return '（注意：副行字幕与朗读用' + label + '，保持原作角色的用词习惯；主行中文不动。）'
 
 
 def ja_style_hint() -> str:
@@ -890,18 +893,16 @@ def build_turn(payload: ChatInput) -> tuple[list[dict[str, Any]], str, bool, lis
             quick.append({"role": "system", "content": str(payload.system)[:4000]})
         if _lang and _lang != 'zh':
             quick.append({"role": "system", "content":
-                '【最高优先级】这次 reply 必须完全用' +
-                {'en': '英语', 'ja': '日语', 'ko': '韩语', 'fr': '法语', 'de': '德语', 'es': '西班牙语'}.get(_lang, _lang) +
-                '书写，角色设定里的中文只是描述不是输出语言。'})
+                '【语言分工】reply 用中文（主行不动）；副行与朗读用' +
+                _LANG_LABEL.get(_lang, _lang) + '。'})
         if str(CFG.get('user_name', '') or ''):
             quick.append({"role": "system", "content": f"对方叫{CFG['user_name']}，直接称呼他。"})
         # 说话语言跟随用户选择：speak_lang 非空时用目标语言，否则保持角色固有语言。
         _fast_lang = _lang or speech_language()
-        _lang_label = {'zh': '中文', 'ja': '日语', 'en': '英语', 'ko': '韩语',
-                       'fr': '法语', 'de': '德语', 'es': '西班牙语'}.get(_fast_lang, _fast_lang)
+        _lang_label = _LANG_LABEL.get(_fast_lang, _fast_lang)
         quick.append({"role": "system", "content":
-            '这是语音通话。只输出一个 JSON 对象 {"reply":"很短的' + _lang_label + '口语，一两句",'
-            + '"ja":"reply 的自然中文翻译"}，不要列表、不要括号动作。'})
+            '这是语音通话。只输出一个 JSON 对象 {"reply":"很短的中文口语，一两句",'
+            + '"ja":"reply 的自然' + _lang_label + '翻译（副行字幕与朗读用）"}，不要列表、不要括号动作。'})
         for item in history[-6:]:
             quick.append({"role": item['role'], "content": str(item['content'])[:300]})
         quick.append({"role": "user", "content": visible_text})
@@ -989,28 +990,29 @@ def build_turn(payload: ChatInput) -> tuple[list[dict[str, Any]], str, bool, lis
         _char_hint = 'ena(绘名)、kanade(奏)、mafuyu(真冬)、miku(初音)、mizuki(瑞希)、ichika(一歌)、saki(咲希)、honami(穗波)、shiho(志步)'
 
     messages: list[dict[str, Any]] = [
+        # 【最高优先级】语言分工放在 persona 之前，压过人设里的"日语口吻"锚定。
+        # 主行中文不动；副行 ja 字段用用户选的语言（TTS 也读它）。
+        *([{"role": "system", "content":
+            '【最高优先级·语言分工】\n'
+            '1. reply 字段：必须用中文写，这是桌宠主行字幕，永不改成其它语言。\n'
+            '2. ja 字段：把 reply 逐句翻译成' + _LANG_LABEL.get(_lang, _lang) +
+            '。必须是' + _LANG_LABEL.get(_lang, _lang) + '，绝对不能是日语！\n'
+            '3. 下面角色人设里若写了"说日语/日语口吻"，那只影响语气，不改变上面两条语言要求。'}]
+          if _lang and _lang != 'zh' else []),
         {"role": "system", "content": persona_text()},
         # 插件注入的额外约束（如日常事件"只写自身状态、不许凭空出现物品"）。
         # 放在 persona 之后、输出格式之前，白名单长度防止滥用。
         *([{"role": "system", "content": str(payload.system)[:4000]}]
           if getattr(payload, 'system', '') else []),
-        # 用户明确选了说话语言时，用强指令覆盖 persona 里的中文表述锚定。
-        # 仅放在 persona 之后、输出格式之前，避免被后文冲淡。
-        *([{"role": "system", "content":
-            '【最高优先级语言指令】这次对话的 reply 必须完全用' +
-            {'en': '英语', 'ja': '日语', 'ko': '韩语', 'fr': '法语', 'de': '德语', 'es': '西班牙语'}.get(_lang, _lang) +
-            '书写（即使上面的角色设定是中文写的，那只是描述，不是输出语言）。'
-            'ja 字段请写一句与 reply 同语言的简短对照字幕。'}] if _lang and _lang != 'zh' else []),
         # 一次调用同时产出中文台词和日语：省掉二次翻译调用（平均省 6 秒）。
         # 兼容不听 JSON 的网关：解析器已有纯文本兜底。
         {"role": "system", "content": '输出格式：只输出一个 JSON 对象 '
-         + ('{"reply":"角色原声语言台词","ja":"同语言的简短对照字幕"}' if (_lang or speech_language()) != 'zh'
+         + ('{"reply":"中文台词","ja":"reply 的' + _LANG_LABEL.get(_lang or speech_language(), '日语') + '翻译"}'
+            if (_lang or speech_language()) != 'zh'
             else '{"reply":"中文台词","ja":"reply 的自然日语口语"}')
-         + ('。' + speech_language_hint(_lang) if (_lang or speech_language()) != 'zh' else '')
-         # 外语场景：ja 字段直接给同语言的对照字幕，不再要求"中文翻译"。
-         # 原因：前端字幕副行在未翻译时回退到 ja，若 ja 是中文就会出现"切英语却显示中文/日语"。
-         + ('。ja 字段请写一句与 reply 同语言的简短对照字幕（可以措辞稍有不同，但必须是同一种语言）。'
-            '不要输出其他文字、不要括号动作。'
+         # 主行始终中文不动；ja 字段承载用户选的副行语言（同时供 TTS 朗读）。
+         + ('。【硬要求】ja 字段必须是' + _LANG_LABEL.get(_lang or speech_language(), '日语') +
+            '，不是日语！即使角色设定是日语口吻也照翻。简短自然，不要括号动作。'
             if (_lang or speech_language()) != 'zh' else
             '。ja 用当前角色的口吻（' + ja_style_hint() + '），简短自然。不要输出其他文字、不要括号动作。')
          # 2026-11-28 第四轮 token 优化：能力清单压缩（约 330 字 → 约 170 字），
@@ -1326,7 +1328,7 @@ def parse_reply(raw: str) -> tuple[str, str, list[dict[str, Any]]]:
                     _aff = _aff.get('value') or _aff.get('delta') or ''
                 _last_reply_meta = {
                     'mood': _mood[:80],
-                    'affection': str(_aff or '')[:80],
+                    'affection': str(_aff or '')[:80]
                 }
                 _do = parsed.get('do')
                 _list = _do if isinstance(_do, list) else ([_do] if isinstance(_do, dict) else [])
@@ -1482,6 +1484,21 @@ def chat(payload: ChatInput) -> Any:
     # 一轮对话的共用后处理：反馈闭环 + 表情包 + 记忆落库 + 全部伴侣状态更新
     outcome = post_turn(user_text, visible_text, display_reply, japanese, recalled)
     mood, reaction = outcome['mood'], outcome['reaction']
+    # 副行语言兜底：模型常被人设里的"日语口吻"锚定，即使强指令也可能仍返回日语。
+    # 非日语目标语言时，用翻译接口把中文主行翻成目标语言覆盖 ja，保证副行/TTS 语言正确。
+    _sub_lang = str(getattr(payload, 'speak_lang', '') or '').strip().lower()
+    if _sub_lang and _sub_lang not in ('zh', 'ja') and display_reply:
+        try:
+            translated = call_purpose('translate', [
+                {'role': 'system', 'content': (
+                    '把用户的中文台词翻成' + _LANG_LABEL.get(_sub_lang, _sub_lang) +
+                    '。只输出译文本身，不要解释、不要引号、不要原文。保持简短口语感。')},
+                {'role': 'user', 'content': display_reply}
+            ], timeout=20, max_tokens=200).strip()
+            if translated:
+                japanese = translated[:300]
+        except Exception as exc:
+            log_error('副行翻译', str(exc))
     result = {"reply": display_reply, "ja": japanese, "mood": mood, "looked": looked, "reaction": reaction}
     # 本地确定性指令 + LLM 的 do 合并：本地优先（更可靠），同一 cmd 不重复执行
     try:
@@ -1572,8 +1589,10 @@ def proactive_speak(payload: dict[str, str]) -> Any:
          '只写你自己的感受和正在做的事，不要凭空编出猫狗、窗外天气、快递外卖、来电、出门这类此刻场景里没有的东西。'
          '不要说「系统」「提示」这类词，不要打电话或做程序不支持的事。）'},
         {'role': 'system', 'content': '输出格式：只输出一个 JSON 对象 {"reply":"台词","ja":"对照字幕"}。'
-         + ('reply 必须完全用' + {'en':'英语','ja':'日语','ko':'韩语','fr':'法语','de':'德语','es':'西班牙语'}.get(str(payload.get('speak_lang') or ''), str(payload.get('speak_lang') or ''))
-            + '书写；ja 写一句与 reply 同语言的简短对照字幕。' if str(payload.get('speak_lang') or '') and str(payload.get('speak_lang')) != 'zh'
+         + ('reply 用中文台词（主行不动）；ja 把这句中文翻译成' +
+            {'en':'英语','ja':'日语','ko':'韩语','fr':'法语','de':'德语','es':'西班牙语'}.get(str(payload.get('speak_lang') or ''), str(payload.get('speak_lang') or ''))
+            + '，用当前角色的口吻（' + ja_style_hint() + '）写，作为副行字幕与朗读文本。'
+            if str(payload.get('speak_lang') or '') and str(payload.get('speak_lang')) != 'zh'
             else 'reply 用中文台词，ja 用当前角色的口吻（' + ja_style_hint() + '）写自然日语口语。')
          + '简短自然，不要输出其他文字、不要括号动作。'}
     ]
