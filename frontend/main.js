@@ -89,21 +89,25 @@ const OUTFITS = {
   airi: [
     { key: 'default', label: '常服', model: 'assets/model/airi/v2_07_airi_casual_t07.model3.json' },
     { key: 'unit', label: '偶像服', model: 'assets/model/airi_unit/07airi_unit2_t07.model3.json' },
+    { key: 'lesson', label: '训练服', model: 'assets/model/airi_lesson/v2_07_airi_lesson_t07.model3.json' },
     { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
   ],
   haruka: [
     { key: 'default', label: '常服', model: 'assets/model/haruka/v2_06_haruka_clothes_t05.model3.json' },
     { key: 'unit', label: '偶像服', model: 'assets/model/haruka_unit/v2_06_haruka_unit_t04.model3.json' },
+    { key: 'lesson', label: '训练服', model: 'assets/model/haruka_lesson/v2_06_haruka_lesson_t04.model3.json' },
     { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
   ],
   minori: [
     { key: 'default', label: '常服', model: 'assets/model/minori/v2_05_minori_casual_t06.model3.json' },
     { key: 'unit', label: '偶像服', model: 'assets/model/minori_unit/v2_05_minori_unit_t05.model3.json' },
+    { key: 'lesson', label: '训练服', model: 'assets/model/minori_lesson/v2_05_minori_lesson_t05.model3.json' },
     { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
   ],
   shizuku: [
     { key: 'default', label: '常服', model: 'assets/model/shizuku/08shizuku_clothes2.model3.json' },
     { key: 'unit', label: '偶像服', model: 'assets/model/shizuku_unit/08shizuku_unit2.model3.json' },
+    { key: 'lesson', label: '训练服', model: 'assets/model/shizuku_lesson/08shizuku_lesson_t01.model3.json' },
     { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
   ],
   tsukasa: [
@@ -125,12 +129,70 @@ const OUTFITS = {
     { key: 'default', label: '常服', model: 'assets/model/rui/v2_16rui_casual_t04.model3.json' },
     { key: 'unit', label: '剧团服', model: 'assets/model/rui_unit/16rui_unit2.model3.json' },
     { key: 'auto', label: '自动（工作日校服/队服）', model: '' }
+  ],
+  akito: [
+    { key: 'default', label: '常服', model: 'assets/model/akito/v2_11akito_casual_t08.model3.json' },
+    { key: 'school', label: '校服', model: 'assets/model/akito_school/v2_11akito_school_t04.model3.json' },
+    { key: 'unit', label: '队服', model: 'assets/model/akito_unit/v2_11akito_unit_t08.model3.json' },
+    { key: 'auto', label: '自动（工作日白天校服）', model: '' }
+  ],
+  an: [
+    { key: 'default', label: '常服', model: 'assets/model/an/v2_10_an_clothes_t08.model3.json' },
+    { key: 'school', label: '校服', model: 'assets/model/an_school/v2_10_an_school_t09.model3.json' },
+    { key: 'unit', label: '队服', model: 'assets/model/an_unit/v2_10_an_unit_t09.model3.json' },
+    { key: 'auto', label: '自动（工作日白天校服）', model: '' }
+  ],
+  kohane: [
+    { key: 'default', label: '常服', model: 'assets/model/kohane/v2_09_kohane_casual_t07.model3.json' },
+    { key: 'school', label: '校服', model: 'assets/model/kohane_school/v2_09_kohane_uniform_t04.model3.json' },
+    { key: 'unit', label: '队服', model: 'assets/model/kohane_unit/v2_09_kohane_unit_t10.model3.json' },
+    { key: 'auto', label: '自动（工作日白天校服）', model: '' }
+  ],
+  toya: [
+    { key: 'default', label: '常服', model: 'assets/model/toya/v2_12_touya_clothes_t04.model3.json' },
+    { key: 'school', label: '校服', model: 'assets/model/toya_school/v2_12_touya_uniform_t04.model3.json' },
+    { key: 'unit', label: '队服', model: 'assets/model/toya_unit/v2_12_touya_unit_t08.model3.json' },
+    { key: 'auto', label: '自动（工作日白天校服）', model: '' }
   ]
 };
-// 换装列表：内置角色用硬编码表；角色包用包里的 outfits.json；都没有则空。
+// 插件注册的额外换装：不新增角色条目，只给已有角色加衣服。
+// key 形如 'plugin.<pluginId>.<outfitKey>'，避免和内置 key 冲突。
+const dynamicOutfits = Object.create(null);
+
+// 插件注册换装（不新增角色条目）。返回 {ok,count}。
+function registerPluginOutfits(pluginId, charId, outfits) {
+  try {
+    const pid = String(pluginId || '').replace(/[^\w.-]/g, '');
+    const cid = String(charId || '');
+    const list = Array.isArray(outfits) ? outfits : [];
+    if (!pid || !cid || !list.length) return { ok: false, error: '参数不全' };
+    const clean = list.map((o) => {
+      const key = 'plugin.' + pid + '.' + String(o.key || 'outfit').replace(/[^\w.-]/g, '');
+      // 存原始路径，resolveOutfitModel → toRenderPath 统一转 file://
+      return { key, label: String(o.label || o.key || key), model: String(o.model || ''), pluginId: pid };
+    }).filter((o) => o.model);
+    const keep = (dynamicOutfits[cid] || []).filter((o) => o.pluginId !== pid);
+    dynamicOutfits[cid] = keep.concat(clean);
+    rebuildMenus();
+    return { ok: true, count: clean.length };
+  } catch (e) { console.error('[插件注册换装]', e); return { ok: false, error: String(e.message || e) }; }
+}
+function clearPluginOutfits(pluginId) {
+  const pid = String(pluginId || '').replace(/[^\w.-]/g, '');
+  if (!pid) return;
+  for (const cid of Object.keys(dynamicOutfits)) {
+    dynamicOutfits[cid] = (dynamicOutfits[cid] || []).filter((o) => o.pluginId !== pid);
+  }
+  rebuildMenus();
+}
+
+// 换装列表：内置角色用硬编码表；角色包用包里的 outfits.json；插件追加的接在后面。
 function outfitsFor(id) {
-  if (OUTFITS[id]) return OUTFITS[id];
-  try { return characterPacks.outfitsFor(DATA_ROOT, id) || []; } catch (e) { return []; }
+  const base = OUTFITS[id] || (function () {
+    try { return characterPacks.outfitsFor(DATA_ROOT, id) || []; } catch (e) { return []; }
+  })();
+  const extra = dynamicOutfits[id];
+  return extra && extra.length ? base.concat(extra) : base;
 }
 
 // 角色包的模型路径是 Windows 绝对路径，直接交给渲染层 fetch() 会被 Chromium
@@ -667,6 +729,20 @@ function initPlugins() {
       getWin: () => win,
       getSettings: () => winState,
       pet: {
+        // 插件给已有角色追加换装（不新增角色条目）
+        registerOutfits: registerPluginOutfits,
+        clearOutfits: clearPluginOutfits,
+        setOutfit: (key) => {
+          const id = winState.character;
+          const list = outfitsFor(id);
+          const k = String(key || '');
+          if (!list.some((o) => o.key === k)) return { ok: false, error: '没有这件衣服：' + k };
+          winState.outfits[id] = k;
+          saveState();
+          rebuildMenus();
+          if (win && !win.isDestroyed()) win.webContents.send('outfit-changed', k);
+          return { ok: true, key: k };
+        },
         // 插件可注册新语言（说话语言菜单 + 字幕 + TTS 音色）
         registerLanguage: (def) => registerLanguageGlobal(def),
         say: (text, opts) => {
@@ -1894,6 +1970,12 @@ function setMuted(value) {
   if (win && !win.isDestroyed()) win.webContents.send('muted', winState.muted);
   rebuildMenus();
 }
+
+// 插件给已有角色追加换装：不产生新的角色条目。
+ipcMain.on('register-outfits', (_event, payload) => {
+  registerPluginOutfits(payload && payload.pluginId, payload && payload.charId, payload && payload.outfits);
+});
+ipcMain.on('clear-outfits', (_event, pluginId) => clearPluginOutfits(pluginId));
 
 ipcMain.on('set-muted', (_event, value) => setMuted(value));
 

@@ -293,6 +293,26 @@ class PluginHost {
           if (!self.pet.uninstallCharacter) return { ok: false, error: '当前版本不支持角色包卸载' };
           return self.pet.uninstallCharacter(id);
         },
+        // 给已有角色追加换装（不新增角色条目）。
+        // outfits: [{key,label,model}]，model 相对插件目录；注册后可在右键「换装」里选。
+        addOutfits: (charId, outfits) => {
+          audit('注册换装', String(charId) + ' ×' + (Array.isArray(outfits) ? outfits.length : 0));
+          if (!Array.isArray(outfits) || !outfits.length) return { ok: false, error: '没有换装数据' };
+          const list = outfits.map((o) => ({
+            key: String(o.key || 'outfit'),
+            label: String(o.label || o.key || '衣服'),
+            model: path.resolve(item.dir, String(o.model || ''))
+          })).filter((o) => o.model && fs.existsSync(o.model));
+          if (!list.length) return { ok: false, error: '模型文件都不存在' };
+          // 主进程收到后合并进 outfitsFor，并刷新右键菜单
+          if (self.pet.registerOutfits) return self.pet.registerOutfits(id, String(charId), list);
+          return { ok: false, error: '当前版本不支持注册换装' };
+        },
+        setOutfit: (key) => {
+          audit('切换换装', String(key));
+          if (self.pet.setOutfit) return self.pet.setOutfit(String(key));
+          return { ok: false, error: '当前版本不支持' };
+        },
         moods: [], actions: []
       },
       // 用户反馈 P0-1 / 4.3：插件角色能力（api.characters.*）。
