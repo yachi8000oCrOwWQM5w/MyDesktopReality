@@ -1017,6 +1017,13 @@ def build_turn(payload: ChatInput) -> tuple[list[dict[str, Any]], str, bool, lis
             messages.append({"role": "system", "content": life_hint})
     except Exception as exc:
         log_error('生活状态', str(exc))
+    # 屏幕感知：只在开启且有观察记录时注入，让她对话里能自然提到你在忙什么
+    try:
+        _obs_hint = observation_store.hint()
+        if _obs_hint:
+            messages.append({"role": "system", "content": _obs_hint})
+    except Exception as exc:
+        log_error('屏幕感知', str(exc))
     try:
         try:
             import companion_context as _cc

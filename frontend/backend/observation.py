@@ -214,6 +214,40 @@ def brief(hours: int = 2) -> dict[str, Any]:
 _last_signal_at = 0.0
 
 
+def hint() -> str:
+    """给对话用的简短观察提示。只在开启时返回，且刻意写得轻——
+    她是"顺便知道你在忙什么"，不是拿观察结果当话题中心。"""
+    if not load_config()['enabled']:
+        return ''
+    data = brief(1)
+    items = recent(1, 12)
+    if not items:
+        return ''
+    apps = [a['app'] for a in data.get('apps', [])[:3]]
+    # 同一标题的连续观察会重复出现，去重后再取前两条
+    seen: set[str] = set()
+    signals: list[dict[str, Any]] = []
+    for s in data.get('signals', []):
+        key = str(s.get('title', ''))[:60]
+        if key in seen:
+            continue
+        seen.add(key)
+        signals.append(s)
+        if len(signals) >= 2:
+            break
+    parts = []
+    if apps:
+        parts.append('你最近在用：' + '、'.join(apps))
+    for s in signals:
+        label = {'error': '屏幕上有个报错', 'waiting': '好像在等什么', 'building': '在忙编译/构建'}.get(s['kind'], '')
+        if label:
+            parts.append(label + '（' + str(s['title'])[:50] + '）')
+    if not parts:
+        return ''
+    return ('【她顺便看到的事（系统观察，不是对方说的话；只在自然相关时才提一句，'
+            '别每次都汇报、别把窗口标题当事实复述）】\n' + '\n'.join(parts))
+
+
 def clear_all() -> int:
     """清空所有观察记录（用户主动要求时）。"""
     try:
