@@ -214,6 +214,18 @@ def brief(hours: int = 2) -> dict[str, Any]:
 _last_signal_at = 0.0
 
 
+def clear_all() -> int:
+    """清空所有观察记录（用户主动要求时）。"""
+    try:
+        with _connect() as conn:
+            n = conn.execute('SELECT COUNT(*) AS n FROM activity').fetchone()['n']
+            conn.execute('DELETE FROM activity')
+            conn.commit()
+        return n
+    except Exception:
+        return 0
+
+
 def pending_signal() -> dict[str, str] | None:
     """取最近一条关键信号（用于触发主动说话）。
     5 分钟冷却：避免 check 多次轮询反复端出同一条，也不会因某轮没说话就永久丢失。"""

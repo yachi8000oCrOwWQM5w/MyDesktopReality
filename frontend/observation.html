@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:8000" />
+<title>屏幕感知</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--line:#e2e7ec;--text:#2b3035;--muted:#7b848d;--blue:#4a7894;--blue-soft:#eaf2f6;--green:#3b7c56;--green-soft:#eaf5ee;--amber:#a1682c;--amber-soft:#fbf1e5;--red:#a34a4a;--red-soft:#faeeee}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;min-height:100%;font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:13px}
+button{font-family:inherit;font-size:12px;border:1px solid #cbd4dc;background:#fff;color:#3d4d59;border-radius:8px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--blue);background:var(--blue-soft)}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+button.primary:hover{background:#3f6a83}
+[hidden]{display:none!important}
+.topbar{display:flex;justify-content:space-between;align-items:flex-start;padding:18px 22px 14px;background:#fff;border-bottom:1px solid var(--line)}
+.eyebrow{display:inline-block;font-size:10px;letter-spacing:.12em;color:var(--blue);margin-bottom:5px}
+.topbar h1{font-size:18px;font-weight:600;margin:0}
+.topbar p{font-size:12px;color:var(--muted);margin:5px 0 0}
+.topbar .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.badge{display:inline-block;font-size:11px;padding:3px 9px;border-radius:999px;background:var(--blue-soft);color:var(--blue)}
+.badge.off{background:#f0f2f4;color:#8a939b}
+.badge.on{background:var(--green-soft);color:var(--green)}
+main{padding:16px 22px 42px}
+.strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.strip-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-height:76px}
+.strip-card .label{font-size:11px;color:var(--muted)}
+.strip-card .value{font-size:19px;font-weight:600;margin:6px 0 2px}
+.strip-card .desc{font-size:11px;color:#8a939b;line-height:1.5}
+.cols{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(260px,.9fr);gap:14px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.panel-head h2{font-size:14px;font-weight:600;margin:0}
+.panel-head .sub{font-size:11px;color:var(--muted)}
+.app-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.app-row .name{width:120px;flex:none;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-row .bar{flex:1;height:10px;background:#eef2f5;border-radius:6px;overflow:hidden}
+.app-row .bar i{display:block;height:100%;background:var(--blue);border-radius:6px}
+.app-row .n{width:34px;text-align:right;font-size:11px;color:var(--muted)}
+.sig{display:flex;gap:9px;align-items:flex-start;border-left:3px solid var(--amber);background:var(--amber-soft);border-radius:8px;padding:9px 11px;margin-bottom:8px}
+.sig.error{border-color:var(--red);background:var(--red-soft)}
+.sig.waiting{border-color:var(--blue);background:var(--blue-soft)}
+.sig .k{font-size:10px;color:var(--muted);flex:none;width:46px}
+.sig .t{font-size:12px;line-height:1.5;word-break:break-all}
+.sig .when{font-size:10px;color:var(--muted);margin-top:2px}
+.tl-scroll{max-height:520px;overflow-y:auto;padding-right:6px}
+.tl-list{list-style:none;margin:0;padding:0 0 0 74px;position:relative}
+.tl-list:before{content:"";position:absolute;left:61px;top:10px;bottom:10px;width:1px;background:#d8e2e9}
+.tl-item{position:relative;margin-bottom:10px}
+.tl-item:before{content:"";position:absolute;left:-17px;top:16px;width:8px;height:8px;border-radius:50%;background:#c6d1da;border:2px solid #fff;box-shadow:0 0 0 1px #d4dde4}
+.tl-item.error:before{background:var(--red);box-shadow:0 0 0 1px var(--red)}
+.tl-item.waiting:before{background:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.tl-item.building:before{background:var(--amber);box-shadow:0 0 0 1px var(--amber)}
+.tl-time{position:absolute;left:-74px;top:12px;width:62px;text-align:right;line-height:1.35}
+.tl-time b{display:block;font-size:12px;color:var(--blue);font-variant-numeric:tabular-nums}
+.tl-time small{display:block;font-size:10px;color:#a0aab2}
+.tl-card{background:#fff;border:1px solid #e2e8ed;border-radius:12px;padding:10px 13px}
+.tl-card .app{font-size:10px;color:var(--muted);margin-bottom:3px}
+.tl-card .title{font-size:12px;line-height:1.6;word-break:break-all}
+.empty{font-size:12px;color:var(--muted);padding:22px 6px;text-align:center;line-height:1.8}
+.note{font-size:11px;color:var(--muted);line-height:1.7;margin-top:10px}
+.switch{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.switch input{accent-color:var(--blue)}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div>
+    <span class="eyebrow">屏幕感知 · 本地工作台</span>
+    <h1>她看到了什么 <span id="state-badge" class="badge off">读取中</span></h1>
+    <p>只记录窗口标题与程序名，不截图、不上传。敏感窗口自动跳过。</p>
+  </div>
+  <div class="actions">
+    <label class="switch"><input type="checkbox" id="auto-refresh" checked /> 自动刷新</label>
+    <button id="btn-refresh" class="primary">刷新</button>
+    <button id="btn-clear">清空记录</button>
+    <button id="btn-settings">去设置</button>
+  </div>
+</div>
+<main>
+  <div class="strip">
+    <div class="strip-card"><div class="label">观察状态</div><div class="value" id="v-enabled">—</div><div class="desc" id="v-interval">—</div></div>
+    <div class="strip-card"><div class="label">记录条数</div><div class="value" id="v-records">—</div><div class="desc">只看最近 2 小时</div></div>
+    <div class="strip-card"><div class="label">常用程序</div><div class="value" id="v-apps">—</div><div class="desc" id="v-topapp">—</div></div>
+    <div class="strip-card"><div class="label">关键事件</div><div class="value" id="v-signals">—</div><div class="desc">报错 / 等待 / 构建</div></div>
+  </div>
+  <div class="cols">
+    <div>
+      <section class="panel">
+        <div class="panel-head"><h2>最近活动</h2><span class="sub" id="tl-count"></span></div>
+        <div class="tl-scroll"><div id="timeline"></div></div>
+        <div class="note">这些记录只用于让她知道你在忙什么。清空数据请到设置里关闭后删除本地 observation.db。</div>
+      </section>
+    </div>
+    <div>
+      <section class="panel">
+        <div class="panel-head"><h2>程序分布</h2></div>
+        <div id="apps"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>关键事件</h2><span class="sub" id="sig-count"></span></div>
+        <div id="signals"></div>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+const API='http://127.0.0.1:8000';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KINDS={error:'报错',waiting:'等待',building:'构建',normal:'',consumed:''};
+let timer=null;
+async function fetchJson(path){const r=await fetch(API+path);return r.json();}
+async function load(){
+  try{
+    const [settings,brief,items]=await Promise.all([
+      fetchJson('/api/settings'),fetchJson('/api/observation/brief?hours=2'),fetchJson('/api/observation/recent?limit=50')
+    ]);
+    const cfg=settings.observation||{};
+    const on=!!cfg.enabled;
+    $('state-badge').textContent=on?'已开启':'已关闭';
+    $('state-badge').className='badge '+(on?'on':'off');
+    $('v-enabled').textContent=on?'运行中':'未开启';
+    $('v-interval').textContent='每 '+(cfg.interval_s||60)+' 秒记录一次';
+    $('v-records').textContent=brief.records||0;
+    const apps=brief.apps||[];
+    $('v-apps').textContent=apps.length;
+    $('v-topapp').textContent=apps.length?('最多：'+apps[0].app):'暂无记录';
+    const sigs=brief.signals||[];
+    $('v-signals').textContent=sigs.length;
+    $('sig-count').textContent=sigs.length?('最近 '+sigs.length+' 条'):'';
+    $('tl-count').textContent=(items.items||[]).length+' 条';
+
+    // 程序分布条形图
+    $('apps').innerHTML=apps.length?apps.map(a=>{
+      const pct=Math.round(a.count/Math.max(1,apps[0].count)*100);
+      return '<div class="app-row"><div class="name" title="'+esc(a.app)+'">'+esc(a.app)+'</div>'+
+        '<div class="bar"><i style="width:'+pct+'%"></i></div><div class="n">'+a.count+'</div></div>';
+    }).join(''):'<div class="empty">还没有观察记录<br>去设置里开启屏幕感知后，她就会开始记</div>';
+
+    // 关键事件
+    $('signals').innerHTML=sigs.length?sigs.map(s=>{
+      const k=KINDS[s.kind]||s.kind;
+      return '<div class="sig '+esc(s.kind)+'"><div class="k">'+esc(k)+'</div><div><div class="t">'+esc(s.title)+'</div>'+
+        '<div class="when">'+esc(String(s.at||'').replace('T',' ').slice(0,16))+'</div></div></div>';
+    }).join(''):'<div class="empty">最近没有检测到关键事件</div>';
+
+    // 时间线
+    const list=items.items||[];
+    $('timeline').innerHTML=list.length?'<ul class="tl-list">'+list.map(it=>{
+      const t=String(it.at||'').replace('T',' ');
+      const k=KINDS[it.kind]||'';
+      return '<li class="tl-item '+esc(it.kind)+'"><div class="tl-time"><b>'+esc(t.slice(11,16))+'</b><small>'+esc(t.slice(5,10))+'</small></div>'+
+        '<div class="tl-card"><div class="app">'+esc(it.app)+(k?' · '+esc(k):'')+'</div><div class="title">'+esc(it.title)+'</div></div></li>';
+    }).join('')+'</ul>':'<div class="empty">最近 2 小时没有记录</div>';
+  }catch(e){
+    $('state-badge').textContent='读取失败';
+    $('state-badge').className='badge off';
+    $('timeline').innerHTML='<div class="empty">后端连接失败：'+esc(e.message)+'</div>';
+  }
+}
+$('btn-refresh').onclick=load;
+$('btn-clear').onclick=async()=>{
+  if(!confirm('清空所有屏幕感知记录？此操作不可撤销。'))return;
+  try{const r=await fetch(API+'/api/observation/clear',{method:'POST'});const d=await r.json();load();}catch(e){}
+};
+$('btn-settings').onclick=()=>window.petAPI&&window.petAPI.openSettings&&window.petAPI.openSettings();
+$('auto-refresh').onchange=e=>{
+  if(timer)clearInterval(timer);
+  if(e.target.checked)timer=setInterval(load,30000);
+};
+timer=setInterval(load,30000);
+load();
+</script>
+</body>
+</html>

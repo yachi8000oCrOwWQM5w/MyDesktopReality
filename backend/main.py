@@ -2597,6 +2597,12 @@ def observation_stop() -> Any:
     return {"ok": True}
 
 
+@app.post("/api/observation/clear")
+def observation_clear() -> Any:
+    n = observation_store.clear_all()
+    return {"ok": True, "deleted": n}
+
+
 @app.get("/api/observation/debug")
 def observation_debug() -> Any:
     """诊断：探针原始返回 + 配置 + 线程状态。"""

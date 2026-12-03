@@ -670,6 +670,7 @@ const PANEL_MIN_SIZE = {
   'finance.html':       [900, 760],
   'chatlog.html':       [900, 720],
   'plugin-manager.html':[880, 720],
+  'observation.html':   [900, 760],
   'group.html':         [1080, 780],
   'games.html':         [900, 760],
   'player.html':        [820, 680]
@@ -957,6 +958,7 @@ function buildTrayMenu() {
   return Menu.buildFromTemplate([
     // 陪伴与记忆是核心体验，单独一组放在最前面，避免被其它功能淹没
     { label: '陪伴面板（她的状态 · 日记 · 梦）…', click: () => openPanel('companion.html', '陪伴面板', 520, 760) },
+    { label: '屏幕感知（她看到了什么）…', click: () => openPanel('observation.html', '屏幕感知', 900, 760) },
     { label: '她的记忆与资料库…', click: () => openPanel('memory.html', '记忆面板', 560, 640) },
     { label: '小游戏…（五子棋 / 斗地主 / 飞行棋 / UNO）', click: () => openPanel('games.html', '小游戏', 900, 760) },
     { label: '音乐播放器…（本地音乐）', click: () => openPanel('player.html', '音乐播放器', 820, 680) },
@@ -1868,6 +1870,7 @@ ipcMain.on('quick-panel', (_event, which) => {
   else if (which === 'chatlog') openPanel('chatlog.html', '聊天记录', 820, 640);
   else if (which === 'games') openPanel('games.html', '小游戏', 900, 760);
   else if (which === 'shop') openPanel('life.html', '生活面板', 900, 720);
+  else if (which === 'observation') openPanel('observation.html', '屏幕感知', 900, 760);
 });
 ipcMain.on('open-finance', () => openPanel('finance.html', '她的金融小屋', 960, 800));
 
