@@ -1,0 +1,29 @@
+﻿凤笑梦 · 音色复刻参考
+
+选自《Project SEKAI》日服 Wonderlands×Showtime 剧情的独立对白音轨。
+单声道 PCM WAV，44.1 kHz，16 位。共 87.90 秒，有声段约 63.68 秒。
+复刻完成后，在桌宠设置中填入语音服务提供的音色 ID。
+
+WAV 时间段、剧情标题、原语音编号
+000.00—006.65 秒  ようこそワンダーステージへ！  voice_ms_wonder1_57_14
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_01/voice_ms_wonder1_57_14.wav
+006.80—015.61 秒  未来のスターとわんだほい  voice_ms_wonder2_39_14
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_02/voice_ms_wonder2_39_14.wav
+015.76—023.10 秒  ワンダーランドのセカイ  voice_ms_wonder3_26_14
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_03/voice_ms_wonder3_26_14.wav
+023.25—031.70 秒  メンバーを探そう！  voice_ms_wonder4_15_14
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_04/voice_ms_wonder4_15_14.wav
+031.85—039.12 秒  奇妙な演出家  voice_ms_wonder5_19_14
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_05/voice_ms_wonder5_19_14.wav
+039.27—046.21 秒  ４人目のメンバー？  voice_ms_wonder6_42_14
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_06/voice_ms_wonder6_42_14.wav
+046.36—053.02 秒  ネネロボ・オンステージ！？  voice_ms_wonder7_35_14
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_07/voice_ms_wonder7_35_14.wav
+053.17—062.66 秒  結成！ショーユニット！  voice_ms_wonder8_48_14
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_08/voice_ms_wonder8_48_14.wav
+062.81—071.20 秒  変人、本領発揮  voice_ms_wonder9_28_14
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_09/voice_ms_wonder9_28_14.wav
+071.35—079.67 秒  えむの夢  voice_ms_wonder11_30_14
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_11/voice_ms_wonder11_30_14.wav
+079.82—087.90 秒  ひとりぼっちの錬金術師  voice_ms_wonder17_68_14
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_17/voice_ms_wonder17_68_14.wav

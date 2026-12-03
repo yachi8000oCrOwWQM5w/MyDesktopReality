@@ -1,11 +1,15 @@
 NightCord#5 · 角色音色克隆材料包
 ================================
 
-包含 9 个角色，每人一个文件夹：
-  ena / honami / ichika / kanade / mafuyu / miku / mizuki / saki / shiho
+包含 21 位角色，每人一个文件夹：
+  Leo/need      ichika / saki / honami / shiho
+  MORE MORE JUMP! airi / haruka / minori / shizuku
+  Vivid BAD SQUAD akito / an / kohane / toya
+  Wonderlands×Showtime  tsukasa / emu / nene / rui
+  25时、Nightcord见。  kanade / mafuyu / ena / mizuki / miku
 
 每个角色文件夹里有：
-  reference_28s.mp3  — 28 秒参考音频（截自原作台词，硅基上限 30 秒）
+  reference_28s.mp3  — 28 秒参考音频（截自原作对白，单声道，硅基上限 30 秒）
   transcript.txt     — 用 ASR 对这段音频转录的原文，与音频严格对齐
   README.txt         — 该角色的克隆步骤
 

@@ -1,0 +1,31 @@
+﻿神代类 · 音色复刻参考
+
+选自《Project SEKAI》日服 Wonderlands×Showtime 剧情的独立对白音轨。
+单声道 PCM WAV，44.1 kHz，16 位。共 89.65 秒，有声段约 62.56 秒。
+复刻完成后，在桌宠设置中填入语音服务提供的音色 ID。
+
+WAV 时间段、剧情标题、原语音编号
+000.00—008.74 秒  純白の貴方へ、誓いの歌を！ / エクストラウェディングショー！  voice_ev_shuffle_08_07_44_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/event_24_07/voice_ev_shuffle_08_07_44_16.wav
+008.89—016.64 秒  Revival my dream / 町の民と森の民  voice_ev_wonder_06_02_13_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/event_38_02/voice_ev_wonder_06_02_13_16.wav
+016.79—023.75 秒  POP IN MY HEART!! / 初めて知る工夫  voice_ev_wonder_07_05_02_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/event_46_05/voice_ev_wonder_07_05_02_16.wav
+023.90—031.43 秒  絶体絶命！？アイランドパニック！ / 猿、捕獲作戦！  voice_ev_wonder_09_05_19_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/event_62_05/voice_ev_wonder_09_05_19_16.wav
+031.58—038.23 秒  カーテンコールに惜別を / 宣伝公演終了！？  voice_ev_wonder_10_01_103_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/event_74_01/voice_ev_wonder_10_01_103_16.wav
+038.38—045.42 秒  カーテンコールに惜別を / 玄武 旭  voice_ev_wonder_10_02_86_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/event_74_02/voice_ev_wonder_10_02_86_16.wav
+045.57—052.62 秒  カナリアは窮境に歌う / 30周年記念公演  voice_ev_wonder_13_07_46_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/event_95_07/voice_ev_wonder_13_07_46_16.wav
+052.77—060.09 秒  ４人目のメンバー？  voice_ms_wonder6_28_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_06/voice_ms_wonder6_28_16.wav
+060.24—067.06 秒  ネネロボ・オンステージ！？  voice_ms_wonder7_03_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_07/voice_ms_wonder7_03_16.wav
+067.21—075.12 秒  変人、本領発揮  voice_ms_wonder9_27_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_09/voice_ms_wonder9_27_16.wav
+075.27—081.71 秒  失った笑顔  voice_ms_wonder13_33_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_13/voice_ms_wonder13_33_16.wav
+081.86—089.65 秒  ひとりぼっちの錬金術師  voice_ms_wonder17_19_16
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_17/voice_ms_wonder17_19_16.wav

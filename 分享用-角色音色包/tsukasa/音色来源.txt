@@ -1,0 +1,31 @@
+﻿天马司 · 音色复刻参考
+
+选自《Project SEKAI》日服 Wonderlands×Showtime 剧情的独立对白音轨。
+单声道 PCM WAV，44.1 kHz，16 位。共 89.31 秒，有声段约 64.83 秒。
+复刻完成后，在桌宠设置中填入语音服务提供的音色 ID。
+
+WAV 时间段、剧情标题、原语音编号
+000.00—007.37 秒  ようこそワンダーステージへ！  voice_ms_wonder1_05_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_01/voice_ms_wonder1_05_13.wav
+007.52—014.01 秒  未来のスターとわんだほい  voice_ms_wonder2_51_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_02/voice_ms_wonder2_51_13.wav
+014.16—021.46 秒  ワンダーランドのセカイ  voice_ms_wonder3_36_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_03/voice_ms_wonder3_36_13.wav
+021.61—028.61 秒  メンバーを探そう！  voice_ms_wonder4_27_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_04/voice_ms_wonder4_27_13.wav
+028.76—036.77 秒  奇妙な演出家  voice_ms_wonder5_34_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_05/voice_ms_wonder5_34_13.wav
+036.92—043.95 秒  ４人目のメンバー？  voice_ms_wonder6_17_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_06/voice_ms_wonder6_17_13.wav
+044.10—049.97 秒  ネネロボ・オンステージ！？  voice_ms_wonder7_55_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_07/voice_ms_wonder7_55_13.wav
+050.12—056.90 秒  結成！ショーユニット！  voice_ms_wonder8_03_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_08/voice_ms_wonder8_03_13.wav
+057.05—064.40 秒  おじいちゃんのステージ  voice_ms_wonder15_06_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_15/voice_ms_wonder15_06_13.wav
+064.55—072.48 秒  絶対に失敗しない方法  voice_ms_wonder16_55_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_16/voice_ms_wonder16_55_13.wav
+072.63—082.07 秒  ひとりぼっちの錬金術師  voice_ms_wonder17_02_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_17/voice_ms_wonder17_02_13.wav
+082.22—089.31 秒  ワンダーランズ×ショウタイム  voice_ms_wonder20_36_13
+https://storage.sekai.best/sekai-jp-assets/sound/scenario/voice/wonder_01_20/voice_ms_wonder20_36_13.wav
