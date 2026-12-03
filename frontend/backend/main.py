@@ -52,6 +52,8 @@ else:
     CFG['observation'].setdefault('enabled', False)
     CFG['observation'].setdefault('interval_s', 60)
     CFG['observation'].setdefault('retention_h', 48)
+    # 观察记录是否进入对话召回：默认打开（即使总开关关闭也保留用户选择）
+    CFG['observation'].setdefault('recall_enabled', True)
 
 
 def save_config() -> None:
@@ -944,6 +946,19 @@ def build_turn(payload: ChatInput) -> tuple[list[dict[str, Any]], str, bool, lis
                     mentioned_ids.append(str(item['id']))
         # 收集她这轮真正提起的记忆 id，交给 save_turn 在回复落地后写 mentioned 信号。
         pending_mentions.extend(mentioned_ids[:3])
+
+        # 观察记录召回：让她能精确回答"我刚才在忙什么/开的是哪个窗口"。
+        # 开关默认打开；只有总开关开启时才有记录可查，所以不会污染关闭状态的用户。
+        try:
+            _obs_cfg = CFG.get('observation') or {}
+            if _obs_cfg.get('recall_enabled', True) and _obs_cfg.get('enabled'):
+                _obs_hits = observation_store.search(user_text, limit=3)
+                for hit in _obs_hits:
+                    when = str(hit.get('at', '')).replace('T', ' ')[5:16]
+                    text = str(hit.get('title', ''))[:120]
+                    recall_text.append('[她看到——' + when + ' ' + str(hit.get('app', '')) + '：' + text + ']')
+        except Exception as exc:
+            log_error('观察召回', str(exc))
 
         # 跨天：Amadeus 式慢变状态（12h半衰期/单次0.03/每天0.08）
         continuity_text: list[str] = []

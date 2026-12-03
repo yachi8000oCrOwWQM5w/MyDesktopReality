@@ -214,6 +214,45 @@ def brief(hours: int = 2) -> dict[str, Any]:
 _last_signal_at = 0.0
 
 
+def search(query: str, limit: int = 5, hours: int = 24) -> list[dict[str, Any]]:
+    """按查询词检索观察记录，供对话召回用。
+    中文没有空格分词，用 2 字片段 + 整词匹配；匹配不到就返回空，不硬塞。"""
+    import re
+    q = str(query or '').strip().lower()
+    if not q:
+        return []
+    # 中文按 2 字片段切，英文按整词
+    tokens = set()
+    for run in re.findall(r'[\u4e00-\u9fff]+|[a-z0-9_]+', q):
+        if '\u4e00' <= run[0] <= '\u9fff':
+            tokens.update(run[i:i + 2] for i in range(max(len(run) - 1, 1)))
+        else:
+            tokens.add(run)
+    tokens = {t for t in tokens if len(t) >= 2}
+    if not tokens:
+        return []
+    cutoff = datetime.fromtimestamp(time.time() - hours * 3600).isoformat(timespec='seconds')
+    try:
+        with _connect() as conn:
+            rows = conn.execute(
+                'SELECT at, app, title, kind FROM activity WHERE at >= ? ORDER BY at DESC LIMIT 200',
+                (cutoff,)
+            ).fetchall()
+        scored: list[tuple[int, dict[str, Any]]] = []
+        # 关键事件补中文标签，让"报错/等待/编译"这类中文问句能命中英文标题
+        kind_cn = {'error': '报错 异常 失败', 'waiting': '等待 审批 确认',
+                   'building': '编译 构建 building'}
+        for r in rows:
+            text = (r['app'] + ' ' + r['title'] + ' ' + kind_cn.get(r['kind'], '')).lower()
+            hits = sum(1 for t in tokens if t in text)
+            if hits:
+                scored.append((hits, dict(r)))
+        scored.sort(key=lambda x: -x[0])
+        return [item for _, item in scored[:limit]]
+    except Exception:
+        return []
+
+
 def hint() -> str:
     """给对话用的简短观察提示。只在开启时返回，且刻意写得轻——
     她是"顺便知道你在忙什么"，不是拿观察结果当话题中心。"""

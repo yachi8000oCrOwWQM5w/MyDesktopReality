@@ -77,6 +77,7 @@ function loadSettings(data) {
   if (rh) rh.textContent = rerank.api_key_hint || '';
   const obs = data.observation || {};
   document.getElementById('observation-enabled').checked = !!obs.enabled;
+  document.getElementById('observation-recall').checked = obs.recall_enabled !== false;
   setValue('observation-interval', obs.interval_s || 60);
   setValue('observation-retention', obs.retention_h || 48);
   const tts = data.tts || {};
@@ -205,6 +206,7 @@ async function save() {
     memory: { enabled: document.getElementById('memory-enabled').checked },
     observation: {
       enabled: document.getElementById('observation-enabled').checked,
+      recall_enabled: document.getElementById('observation-recall').checked,
       interval_s: Number(document.getElementById('observation-interval').value) || 60,
       retention_h: Number(document.getElementById('observation-retention').value) || 48
     },
