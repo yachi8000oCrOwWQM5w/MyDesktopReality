@@ -1514,8 +1514,11 @@ async function sendChat(text) {
       try {
         await speakAudio(voiceText);
       } catch (error) {
-        collapseVoiceBubble();  // 确保等语音的气泡不会因为失败而挂到超时
-        setHint('TTS 失败，先只显示文字：' + error.message);
+        // TTS 失败不能顶掉她说的话：setHint 会调 say() 覆盖气泡。
+        // 记日志即可，并把"等语音"的气泡改为正常 5 秒后收起（不然要挂 15 秒）。
+        if (window.petAPI && window.petAPI.logError) window.petAPI.logError('TTS 失败：' + error.message);
+        bubbleWaitingVoice = false;
+        extendBubble(5000);
       }
     }
     } catch (error) {
@@ -1965,7 +1968,22 @@ window.__pet = {
   playFace: playFace,
   playBody: playBody,
   get pokeTts() { return pokeTts; },
+  get subtitleLanguage() { return subtitleLanguage; },
+  get voiceLanguage() { return speakLanguage; },
   speak: speakAudio,
+  // 供戳一戳等纯前端台词异步更新副行字幕（翻译完成后调用）
+  setSubtitle: function (text, lang) {
+    let sub = bubble.querySelector('.ja');
+    if (!sub) {
+      // 初次没有副行（戳一戳先留空等翻译）时创建一个
+      sub = document.createElement('span');
+      sub.className = 'ja';
+      bubble.appendChild(sub);
+    }
+    sub.textContent = text;
+    sub.lang = lang || subtitleLanguage;
+    requestAnimationFrame(fitBubble);
+  },
   get layoutInfo() {
     return { scale: scaleFor(pixiApp ? pixiApp.screen.width : 0, baseHeight), baseHeight: baseHeight };
   }
@@ -2087,7 +2105,11 @@ async function checkProactive() {
     say(result.reply, 7000, ja, willSpeak);
     react('soft');
     if (willSpeak) {
-      try { await speakAudio(voiceLine); } catch (error) { collapseVoiceBubble(); }
+      try { await speakAudio(voiceLine); } catch (error) {
+        // TTS 失败别让台词一闪而过，按正常时长收起
+        bubbleWaitingVoice = false;
+        extendBubble(5000);
+      }
     }
   } catch (error) {}
 }
@@ -2105,6 +2127,8 @@ if (window.petAPI && window.petAPI.getWindowState) {
     if (typeof state.muted === 'boolean') muted = state.muted;
     // 多语言：接受注册表里的任意语言（含插件注册的）
     if (typeof state.speakLanguage === 'string' && (!window.PetLanguages || window.PetLanguages.get(state.speakLanguage))) speakLanguage = state.speakLanguage;
+    // 副行字幕语言也要从持久化状态恢复，否则重启后戳一戳/聊天副行都退回日语
+    if (typeof state.subtitleLanguage === 'string' && (!window.PetLanguages || window.PetLanguages.get(state.subtitleLanguage))) subtitleLanguage = state.subtitleLanguage;
     if (typeof state.pokeTts === 'boolean') pokeTts = state.pokeTts;
     if (typeof state.idleTts === 'boolean') idleTts = state.idleTts;
     if (state.idleTalk) { idleLevel = state.idleTalk; scheduleIdleTalk(); }

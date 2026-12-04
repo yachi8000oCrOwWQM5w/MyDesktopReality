@@ -4,6 +4,9 @@
 (function () {
   'use strict';
 
+  // 戳一戳台词的副行/语音翻译缓存：台词是固定表，翻过一次就不用再翻。
+  const _reactionI18nCache = new Map();
+
   // 原包 FACES：中文代号 -> 表情文件
   // B1: 改为 let，允许角色 lines.js 里的专属表覆盖（默认仍是这份照抄原包的精调表）
   let FACES = {
@@ -112,8 +115,56 @@
     const ja = line.ja || '';
     const keep = Math.max(2800, 900 + Array.from(text).length * 170);
     const canSpeak = !!(window.__pet && window.__pet.pokeTts && window.__pet.speak);
-    if (window.__petSay) window.__petSay(text, keep, ja, canSpeak);
-    if (canSpeak) window.__pet.speak(text, ja).catch(() => {});
+    // 戳一戳台词是前端硬编码的中文主行+日语副行。副行字幕与语音朗读要跟随用户选的语言。
+    const subLang = (window.__pet && window.__pet.subtitleLanguage) || 'ja';
+    const voiceLang = (window.__pet && window.__pet.voiceLanguage) || 'ja';
+    const LANG_LABEL = { zh: '中文', ja: '日语', en: '英语', ko: '韩语', fr: '法语', de: '德语', es: '西班牙语' };
+
+    // 字幕非日语且没缓存时先不显示副行，避免日语闪一下；翻译回来再填。
+    const cacheKey = subLang + '|' + text;
+    const cached = _reactionI18nCache.get(cacheKey);
+    const needTranslate = subLang && subLang !== 'ja' && !cached && window.__pet && window.__pet.setSubtitle;
+    if (window.__petSay) window.__petSay(text, keep, needTranslate ? '' : (cached || ja), canSpeak);
+    if (cached && subLang !== 'ja') {
+      window.__pet.setSubtitle(cached, subLang);
+    } else if (needTranslate) {
+      fetch('http://127.0.0.1:8000/api/translate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: text, to: subLang, prompt: LANG_LABEL[subLang] || subLang })
+      }).then(r => r.json()).then(d => {
+        const sub = String(d.text || '').trim();
+        if (sub) {
+          _reactionI18nCache.set(cacheKey, sub);
+          window.__pet.setSubtitle(sub, subLang);
+        }
+      }).catch(() => {});
+    }
+
+    // 语音：按语音语言翻译主行后朗读（日语直接用硬编码 ja，中文读主行）。
+    if (canSpeak) {
+      if (voiceLang === 'ja') {
+        window.__pet.speak(text, ja).catch(() => {});
+      } else if (voiceLang === 'zh') {
+        window.__pet.speak(text, '').catch(() => {});
+      } else {
+        const vKey = voiceLang + '|' + text;
+        const vCached = _reactionI18nCache.get(vKey);
+        if (vCached) {
+          window.__pet.speak(vCached).catch(() => {});
+        } else {
+          fetch('http://127.0.0.1:8000/api/translate', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: text, to: voiceLang, prompt: LANG_LABEL[voiceLang] || voiceLang })
+          }).then(r => r.json()).then(d => {
+            const spoken = String(d.text || '').trim();
+            if (spoken) {
+              _reactionI18nCache.set(vKey, spoken);
+              window.__pet.speak(spoken).catch(() => {});
+            }
+          }).catch(() => {});
+        }
+      }
+    }
     // 补记进上下文：这句是她说出口的，之后被问起要接得上
     try {
       fetch('http://127.0.0.1:8000/api/speech/record', {
