@@ -1000,8 +1000,9 @@ def build_turn(payload: ChatInput) -> tuple[list[dict[str, Any]], str, bool, lis
         *([{"role": "system", "content":
             '【最高优先级·语言分工】\n'
             '1. reply 字段：必须用中文写，这是桌宠主行字幕，永不改成其它语言。\n'
-            '2. ja 字段：把 reply 翻译成' + _LANG_LABEL.get(_sub_lang or 'ja', _sub_lang or 'ja') +
-            '（副行字幕）。\n'
+            '2. ja 字段：' + ('填空字符串（副行语言是中文，主行已是中文，副行留空避免重复）。'
+                            if (_sub_lang or 'ja') == 'zh' else
+                            '把 reply 翻译成' + _LANG_LABEL.get(_sub_lang or 'ja', _sub_lang or 'ja') + '（副行字幕）。') + '\n'
             '3. voice 字段：把 reply 翻译成' + _LANG_LABEL.get(_lang or 'ja', _lang or 'ja') +
             '（语音朗读文本）。\n'
             '4. 角色人设里若写"说日语/日语口吻"，只影响语气，不改变上面三条语言要求。'}]
@@ -1016,9 +1017,10 @@ def build_turn(payload: ChatInput) -> tuple[list[dict[str, Any]], str, bool, lis
         {"role": "system", "content": '输出格式：只输出一个 JSON 对象 '
          + ('{"reply":"中文台词","ja":"reply 的' + _LANG_LABEL.get(_sub_lang or speech_language(), '日语') +
             '翻译","voice":"reply 的' + _LANG_LABEL.get(_lang or 'ja', '日语') + '翻译"}'
-            if (_sub_lang or _lang or speech_language()) != 'zh' else
-            '{"reply":"中文台词","ja":"reply 的自然日语口语","voice":"中文台词"}')
-         + '。三个字段都要有。简短自然，不要括号动作。'
+            if (_sub_lang or speech_language()) != 'zh' else
+            '{"reply":"中文台词","ja":"","voice":"reply 的' + _LANG_LABEL.get(_lang or 'ja', '日语') + '翻译"}')
+         # 副行语言=中文时 ja 留空：主行已是中文，副行再显示中文会重复。
+         + '。副行字幕语言为中文时 ja 字段填空字符串。三个字段都要有，简短自然，不要括号动作。'
          # 2026-11-28 第四轮 token 优化：能力清单压缩（约 330 字 → 约 170 字），
          # 语义不变——do 数组契约、to 取值、角色 id 动态列表（NEW-B-18）全部保留。
          + '\n\n【能力】对方明确请你做时，在 JSON 里加 "do":[{"cmd":"..."}]，reply 只回一句简短回应；没要求就不加，别假装做过。'
@@ -1530,8 +1532,10 @@ def chat(payload: ChatInput) -> Any:
 
     voice_text = str(_last_reply_meta.get('voice') or '') or japanese
 
-    # 字幕：模型给的 ja 若已是目标语言直接用，否则翻译（ja 也检测，防模型给英语）
-    if _sub_lang and _sub_lang != 'zh':
+    # 字幕：中文=主行已是中文，副行强制留空（避免重复）；其它语言检测后按需翻译
+    if _sub_lang == 'zh':
+        japanese = ''
+    elif _sub_lang:
         if not _looks_like(japanese, _sub_lang):
             japanese = _translate_to(display_reply, _sub_lang)
     # 语音：模型给的 voice 若已是目标语言直接用，否则翻译
@@ -1633,9 +1637,11 @@ def proactive_speak(payload: dict[str, str]) -> Any:
          '只写你自己的感受和正在做的事，不要凭空编出猫狗、窗外天气、快递外卖、来电、出门这类此刻场景里没有的东西。'
          '不要说「系统」「提示」这类词，不要打电话或做程序不支持的事。）'},
         {'role': 'system', 'content': '输出格式：只输出一个 JSON 对象 {"reply":"中文台词","ja":"字幕翻译","voice":"朗读翻译"}。'
-         'reply 用中文（主行不动）；ja 是与副行字幕语言对应的翻译；voice 是与语音朗读语言对应的翻译。'
-         '副行字幕语言：' + _LANG_LABEL.get(str(payload.get('subtitle_lang') or 'ja'), '日语') + '。'
-         '语音朗读语言：' + _LANG_LABEL.get(str(payload.get('speak_lang') or 'ja'), '日语') + '。'
+         'reply 用中文（主行不动）；voice 是与语音朗读语言对应的翻译。'
+         + ('【副行字幕语言是中文】ja 字段填空字符串，主行已是中文，副行留空避免重复。'
+            if str(payload.get('subtitle_lang') or 'ja') == 'zh' else
+            '副行字幕语言：' + _LANG_LABEL.get(str(payload.get('subtitle_lang') or 'ja'), '日语') + '，ja 写这个语言的翻译。')
+         + '语音朗读语言：' + _LANG_LABEL.get(str(payload.get('speak_lang') or 'ja'), '日语') + '。'
          '简短自然，不要输出其他文字、不要括号动作。'}
     ]
     try:
