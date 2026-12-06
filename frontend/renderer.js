@@ -110,10 +110,15 @@ function placeBubble() {
   const height = window.innerHeight;
   // 窗口位置/高度固定，气泡只在窗口内部按用户选择的档位定位——
   // 不管选哪一档都不会再改变窗口 bounds，因此都不会引起"向上抖"。
-  // 气泡高度：默认用预留空间；say() 按台词实测高度设置的动态上限优先。
-  // 角色头顶被 BUBBLE_SPACE 限制，气泡不超过它就不会挡脸。
-  const maxH = bubbleDynamicLimit || bubbleUsableHeight();
-  bubble.style.maxHeight = maxH + 'px';
+  // 气泡高度：say()/聊天路径实测的动态上限优先。
+  // 原包做法：maxHeight 放开到整个窗口高度，长台词宁可多占空间也不截断。
+  // 我们之前卡死在 BUBBLE_SPACE(176px)，窄窗口下主行+副行换行后就被切掉半行。
+  // 现在动态上限仍按usable算（尽量不挡脸），但真正的内容高度若超出，允许撑开到窗口高度。
+  // 有副行（双语）时才放宽，纯主行仍压在预留空间内不挡脸。
+  const hasSub = !!bubble.querySelector('.ja');
+  const preferred = bubbleDynamicLimit || bubbleUsableHeight();
+  const maxH = hasSub ? Math.max(preferred, bubble.scrollHeight + 4) : preferred;
+  bubble.style.maxHeight = Math.min(maxH, height - 16) + 'px';
   // 超长台词仍可滚动，但不显示滚动条（细窗口里滑条很丑，之前用户专门反馈过）
   bubble.style.overflowY = 'auto';
   bubble.style.scrollbarWidth = 'none';
@@ -247,11 +252,18 @@ function say(message, duration, japanese, holdUntilVoice, image, translations) {
   };
   const naturalHeight = measure();          // 正常字号的真实高度
   const usable = bubbleUsableHeight();       // 不挡脸的可用高度
+  bubble.classList.remove('ultra-compact');
   if (naturalHeight > usable) bubble.classList.add('compact');
-  const afterCompact = measure();            // 紧凑字号的真实高度
+  let afterCompact = measure();              // 紧凑字号的真实高度
+  // 双行主行+双行副行在 compact 下仍超出：再收紧一档，避免副行被截。
+  // 不这样做的话 bubbleDynamicLimit 会被 usable 卡死，多出的行直接被 overflow 裁掉。
+  if (afterCompact > usable - 6) {
+    bubble.classList.add('ultra-compact');
+    afterCompact = measure();
+  }
   // 动态上限加 12px 余量：覆盖边框 + 底部小箭头占位，否则 scrollHeight 会比
   // clientHeight 多出几像素，最后一行被切掉（朋友报告里"箭头压住最后一行"）。
-  const withRoom = afterCompact + 12;
+  const withRoom = afterCompact + 24;
   bubbleDynamicLimit = Math.max(BUBBLE_MIN_H, Math.min(usable, withRoom));
   fitBubble();
   typed.textContent = '';
@@ -1482,6 +1494,25 @@ async function sendChat(text) {
     }
     const chars = Array.from(prefix + reply);
     rest.textContent = chars.join('');
+    // 聊天路径也要按内容自适应高度：主行+副行超过预留空间时先 compact、
+    // 再 ultra-compact，否则副行会被 maxHeight 截掉半截（用户截图反馈）。
+    (function measureChatBubble() {
+      bubble.classList.remove('compact', 'ultra-compact');
+      const usable = bubbleUsableHeight();
+      const measureH = () => {
+        const saved = bubble.style.maxHeight;
+        bubble.style.maxHeight = 'none';
+        const h = bubble.scrollHeight;
+        bubble.style.maxHeight = saved;
+        return h;
+      };
+      let h = measureH();
+      if (h > usable) bubble.classList.add('compact');
+      h = measureH();
+      if (h > usable - 6) bubble.classList.add('ultra-compact');
+      h = measureH();
+      bubbleDynamicLimit = Math.max(BUBBLE_MIN_H, Math.min(usable, h + 24));
+    })();
     bubble.classList.add('show');
     requestAnimationFrame(fitBubble);
     let index = 0;

@@ -37,6 +37,9 @@
     /* 长台词（含双语副行）自动紧凑：缩小字号/行距，少占竖向空间、不挡角色脸 */
     #bubble.compact { font-size: 10.5px; line-height: 1.25; padding: 5px 9px 5px 11px; }
     #bubble.compact .ja { margin-top: 3px; padding-top: 3px; font-size: 10px; line-height: 1.3; }
+    /* 双行主行+双行副行仍超出预留高度时，进一步收紧，保证小字不被截 */
+    #bubble.ultra-compact { font-size: 9.5px !important; line-height: 1.15 !important; padding: 4px 8px 4px 10px !important; }
+    #bubble.ultra-compact .ja { margin-top: 2px; padding-top: 2px; font-size: 9px !important; line-height: 1.15 !important; }
     #bubble .ja {
       display: block; margin-top: 6px; padding-top: 5px;
       border-top: 1px dashed var(--line-soft); font-size: 12.5px;
