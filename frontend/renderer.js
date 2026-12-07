@@ -1453,8 +1453,13 @@ async function sendChat(text) {
         value: ('文件大小 ' + (fileData.text || '').length + ' 字，' + (question || '让我看看').slice(0, 80)).slice(0, 200)
       }).catch(() => {});
     }
+    // 插件注册的语言把它的 prompt 一起带给后端，后端才能正确翻译（自定义 code 不在内置白名单）
+    const _speakDef = window.PetLanguages && window.PetLanguages.get(speakLanguage);
+    const _subDef = window.PetLanguages && window.PetLanguages.get(subtitleLanguage);
     const chatPayload = { text: chatText, want_look: false, screen_desc: '',
-                          speak_lang: speakLanguage || '', subtitle_lang: subtitleLanguage || '' };
+                          speak_lang: speakLanguage || '', subtitle_lang: subtitleLanguage || '',
+                          speak_prompt: (_speakDef && !_speakDef.builtin && _speakDef.prompt) || '',
+                          subtitle_prompt: (_subDef && !_subDef.builtin && _subDef.prompt) || '' };
     if (img) { chatPayload.image_b64 = img.b64; chatPayload.image_mime = img.mime; }
     const data = await postJson('/api/chat', chatPayload);
     if (data.silent) return;  // 她选择不说话（晚安死循环拦截等）
@@ -2117,7 +2122,9 @@ async function checkProactive() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ hint: data.hint, kind: data.kind, key: data.key || '',
-                             speak_lang: speakLanguage || '', subtitle_lang: subtitleLanguage || '' })
+                             speak_lang: speakLanguage || '', subtitle_lang: subtitleLanguage || '',
+                             speak_prompt: (window.PetLanguages && window.PetLanguages.get(speakLanguage) || {}).prompt || '',
+                             subtitle_prompt: (window.PetLanguages && window.PetLanguages.get(subtitleLanguage) || {}).prompt || '' })
     });
     const result = await speakResponse.json();
     if (!result.reply || result.rejected) {

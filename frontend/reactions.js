@@ -119,6 +119,11 @@
     const subLang = (window.__pet && window.__pet.subtitleLanguage) || 'ja';
     const voiceLang = (window.__pet && window.__pet.voiceLanguage) || 'ja';
     const LANG_LABEL = { zh: '中文', ja: '日语', en: '英语', ko: '韩语', fr: '法语', de: '德语', es: '西班牙语' };
+    // 插件语言的翻译提示词优先（自定义 code 不在 LANG_LABEL 里）
+    const langPrompt = (code) => {
+      const def = window.PetLanguages && window.PetLanguages.get(code);
+      return (def && def.prompt) || LANG_LABEL[code] || code;
+    };
 
     // 字幕非日语且没缓存时先不显示副行，避免日语闪一下；翻译回来再填。
     const cacheKey = subLang + '|' + text;
@@ -130,7 +135,7 @@
     } else if (needTranslate) {
       fetch('http://127.0.0.1:8000/api/translate', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: text, to: subLang, prompt: LANG_LABEL[subLang] || subLang })
+        body: JSON.stringify({ text: text, to: subLang, prompt: langPrompt(subLang) })
       }).then(r => r.json()).then(d => {
         const sub = String(d.text || '').trim();
         if (sub) {
@@ -154,7 +159,7 @@
         } else {
           fetch('http://127.0.0.1:8000/api/translate', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: text, to: voiceLang, prompt: LANG_LABEL[voiceLang] || voiceLang })
+            body: JSON.stringify({ text: text, to: voiceLang, prompt: langPrompt(voiceLang) })
           }).then(r => r.json()).then(d => {
             const spoken = String(d.text || '').trim();
             if (spoken) {

@@ -534,6 +534,8 @@ class ChatInput(BaseModel):
     screen_desc: str = ""
     speak_lang: str = ""   # 语音语言（TTS 读什么语言）
     subtitle_lang: str = ""  # 副行字幕语言（小字显示什么语言）
+    speak_prompt: str = ""   # 语音语言的翻译提示词（插件语言自带，如"自然的韩语口语"）
+    subtitle_prompt: str = ""  # 副行语言的翻译提示词（插件语言自带）
     system: str = ""       # 可选：插件注入的额外 system 指令（如日常事件的强约束 prompt）
     fast: bool = False  # 通话场景：短回复 + 短超时
     image_b64: str = ""  # 用户发来的图片（拖拽/粘贴），交给 vision 描述
@@ -845,11 +847,18 @@ def build_turn(payload: ChatInput) -> tuple[list[dict[str, Any]], str, bool, lis
     # 两个独立语言：语音（TTS 读）与副行字幕（小字显示），可不同。
     _lang = str(getattr(payload, 'speak_lang', '') or '').strip().lower()       # 语音语言
     _sub_lang = str(getattr(payload, 'subtitle_lang', '') or '').strip().lower()  # 字幕语言
-    valid_langs = ('zh', 'ja', 'en', 'ko', 'fr', 'de', 'es')
-    if _lang not in valid_langs:
+    # 内置语言 + 插件注册的任意合法 code 都接受（插件语言如 korean/xxx 不能被清空）。
+    # 与前端 languages.js 的 code 规则一致：[a-z0-9_-]{1,16}。
+    import re as _re_lang
+    def _valid_code(c: str) -> bool:
+        return not c or bool(_re_lang.fullmatch(r'[a-z0-9_-]{1,16}', c))
+    if not _valid_code(_lang):
         _lang = ''
-    if _sub_lang not in valid_langs:
+    if not _valid_code(_sub_lang):
         _sub_lang = ''
+    # 插件语言的展示名/翻译提示词（内置语言用固定中文标签，插件用自带 prompt）
+    _sub_label = str(getattr(payload, 'subtitle_prompt', '') or '').strip()[:80] or _LANG_LABEL.get(_sub_lang, _sub_lang)
+    _voice_label = str(getattr(payload, 'speak_prompt', '') or '').strip()[:80] or _LANG_LABEL.get(_lang, _lang)
     # NEW-B-10: 在任何分支（fast 早返回 / 异常 / 提前返回）之前清空上一轮的记忆提及。
     # 原位置在 recall 段，fast 通话轮次会跳过清空，残留 id 被 save_turn 反复写成 mentioned。
     pending_mentions.clear()
@@ -1002,8 +1011,8 @@ def build_turn(payload: ChatInput) -> tuple[list[dict[str, Any]], str, bool, lis
             '1. reply 字段：必须用中文写，这是桌宠主行字幕，永不改成其它语言。\n'
             '2. ja 字段：' + ('填空字符串（副行语言是中文，主行已是中文，副行留空避免重复）。'
                             if (_sub_lang or 'ja') == 'zh' else
-                            '把 reply 翻译成' + _LANG_LABEL.get(_sub_lang or 'ja', _sub_lang or 'ja') + '（副行字幕）。') + '\n'
-            '3. voice 字段：把 reply 翻译成' + _LANG_LABEL.get(_lang or 'ja', _lang or 'ja') +
+                            '把 reply 翻译成' + (_sub_label or '日语') + '（副行字幕）。') + '\n'
+            '3. voice 字段：把 reply 翻译成' + (_voice_label or '日语') +
             '（语音朗读文本）。\n'
             '4. 角色人设里若写"说日语/日语口吻"，只影响语气，不改变上面三条语言要求。'}]
           if (_lang and _lang != 'zh') or (_sub_lang and _sub_lang != 'ja') else []),
@@ -1015,10 +1024,10 @@ def build_turn(payload: ChatInput) -> tuple[list[dict[str, Any]], str, bool, lis
         # 一次调用同时产出中文台词和日语：省掉二次翻译调用（平均省 6 秒）。
         # 兼容不听 JSON 的网关：解析器已有纯文本兜底。
         {"role": "system", "content": '输出格式：只输出一个 JSON 对象 '
-         + ('{"reply":"中文台词","ja":"reply 的' + _LANG_LABEL.get(_sub_lang or speech_language(), '日语') +
-            '翻译","voice":"reply 的' + _LANG_LABEL.get(_lang or 'ja', '日语') + '翻译"}'
+         + ('{"reply":"中文台词","ja":"reply 的' + (_sub_label or '日语') +
+            '翻译","voice":"reply 的' + (_voice_label or '日语') + '翻译"}'
             if (_sub_lang or speech_language()) != 'zh' else
-            '{"reply":"中文台词","ja":"","voice":"reply 的' + _LANG_LABEL.get(_lang or 'ja', '日语') + '翻译"}')
+            '{"reply":"中文台词","ja":"","voice":"reply 的' + (_voice_label or '日语') + '翻译"}')
          # 副行语言=中文时 ja 留空：主行已是中文，副行再显示中文会重复。
          + '。副行字幕语言为中文时 ja 字段填空字符串。三个字段都要有，简短自然，不要括号动作。'
          # 2026-11-28 第四轮 token 优化：能力清单压缩（约 330 字 → 约 170 字），
@@ -1494,13 +1503,14 @@ def chat(payload: ChatInput) -> Any:
     mood, reaction = outcome['mood'], outcome['reaction']
     # 语言兜底：模型常被人设里的"日语口吻"锚定，即使强指令也可能仍返回日语。
     # 字幕与语音各自独立，非默认语言时用翻译接口把中文主行翻成目标语言。
-    def _translate_to(text: str, lang: str) -> str:
+    def _translate_to(text: str, lang: str, label: str = '') -> str:
         if not text or not lang or lang == 'zh':
             return text
+        target = label or _LANG_LABEL.get(lang, lang)
         try:
             out = call_purpose('translate', [
                 {'role': 'system', 'content': (
-                    '把用户的中文台词翻成' + _LANG_LABEL.get(lang, lang) +
+                    '把用户的中文台词翻成' + target +
                     '。只输出译文本身，不要解释、不要引号、不要原文。保持简短口语感。')},
                 {'role': 'user', 'content': text}
             ], timeout=20, max_tokens=200).strip()
@@ -1511,6 +1521,8 @@ def chat(payload: ChatInput) -> Any:
 
     _voice_lang = str(getattr(payload, 'speak_lang', '') or '').strip().lower()
     _sub_lang = str(getattr(payload, 'subtitle_lang', '') or '').strip().lower()
+    _sub_label = str(getattr(payload, 'subtitle_prompt', '') or '').strip()[:80] or _LANG_LABEL.get(_sub_lang, _sub_lang)
+    _voice_label = str(getattr(payload, 'speak_prompt', '') or '').strip()[:80] or _LANG_LABEL.get(_voice_lang, _voice_lang)
 
     # 先检测模型给的文本是否已是目标语言；对了就直接用，不再翻译。
     # 这样自定义角色包/改过人设（没有日语口吻）时零额外开销。
@@ -1536,12 +1548,15 @@ def chat(payload: ChatInput) -> Any:
     if _sub_lang == 'zh':
         japanese = ''
     elif _sub_lang:
-        if not _looks_like(japanese, _sub_lang):
-            japanese = _translate_to(display_reply, _sub_lang)
+        # 内置语言可检测字符；插件自定义 code 无法可靠检测，一律翻译（用插件 prompt）。
+        _builtin = ('ja', 'en', 'ko', 'fr', 'de', 'es')
+        if _sub_lang not in _builtin or not _looks_like(japanese, _sub_lang):
+            japanese = _translate_to(display_reply, _sub_lang, _sub_label)
     # 语音：模型给的 voice 若已是目标语言直接用，否则翻译
     if _voice_lang and _voice_lang != 'zh':
-        if not _looks_like(voice_text, _voice_lang):
-            voice_text = _translate_to(display_reply, _voice_lang)
+        _builtin_v = ('ja', 'en', 'ko', 'fr', 'de', 'es')
+        if _voice_lang not in _builtin_v or not _looks_like(voice_text, _voice_lang):
+            voice_text = _translate_to(display_reply, _voice_lang, _voice_label)
     elif _voice_lang == 'zh':
         voice_text = display_reply
     else:
@@ -1640,8 +1655,11 @@ def proactive_speak(payload: dict[str, str]) -> Any:
          'reply 用中文（主行不动）；voice 是与语音朗读语言对应的翻译。'
          + ('【副行字幕语言是中文】ja 字段填空字符串，主行已是中文，副行留空避免重复。'
             if str(payload.get('subtitle_lang') or 'ja') == 'zh' else
-            '副行字幕语言：' + _LANG_LABEL.get(str(payload.get('subtitle_lang') or 'ja'), '日语') + '，ja 写这个语言的翻译。')
-         + '语音朗读语言：' + _LANG_LABEL.get(str(payload.get('speak_lang') or 'ja'), '日语') + '。'
+            '副行字幕语言：' + (str(payload.get('subtitle_prompt') or '').strip()[:80]
+                            or _LANG_LABEL.get(str(payload.get('subtitle_lang') or 'ja'), str(payload.get('subtitle_lang') or 'ja')))
+            + '，ja 写这个语言的翻译。')
+         + '语音朗读语言：' + (str(payload.get('speak_prompt') or '').strip()[:80]
+                          or _LANG_LABEL.get(str(payload.get('speak_lang') or 'ja'), str(payload.get('speak_lang') or 'ja'))) + '。'
          '简短自然，不要输出其他文字、不要括号动作。'}
     ]
     try:
