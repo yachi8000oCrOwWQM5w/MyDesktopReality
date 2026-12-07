@@ -102,14 +102,85 @@ def trim_leading_silence(audio: bytes) -> bytes:
     return audio
 
 
+def _split_for_tts(text: str, max_chars: int = 180) -> list[str]:
+    """按中文/英文标点切句，每段不超过 max_chars 字。
+
+    CosyVoice2 等模型单次输入有长度上限（官方建议 ≤200 字），超长会被截断。
+    这里按标点优先、超长句硬切两级分段，保证每段都在限制内。
+    """
+    text = str(text or '').strip()
+    if not text:
+        return []
+    if len(text) <= max_chars:
+        return [text]
+    import re as _re
+    # 在标点后断开（保留标点），再合并成不超过上限的段
+    parts = [p for p in _re.split(r'(?<=[。！？!?；;,.，、\n])', text) if p]
+    chunks: list[str] = []
+    buf = ''
+    for p in parts:
+        if len(p) > max_chars:  # 单个分句就超长：硬切
+            if buf:
+                chunks.append(buf)
+                buf = ''
+            for i in range(0, len(p), max_chars):
+                chunks.append(p[i:i + max_chars])
+        elif len(buf) + len(p) <= max_chars:
+            buf += p
+        else:
+            chunks.append(buf)
+            buf = p
+    if buf:
+        chunks.append(buf)
+    return chunks
+
+
+def _concat_mp3(chunks: list[bytes]) -> bytes:
+    """把多段 mp3 音频顺序拼接（用 ffmpeg concat demuxer，避免直接字节拼接产生的播放异常）。"""
+    if len(chunks) == 1:
+        return chunks[0]
+    try:
+        import imageio_ffmpeg
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        # 拿不到 ffmpeg 时退化为字节拼接：mp3 帧拼接多数播放器仍能播
+        return b''.join(chunks)
+    with tempfile.TemporaryDirectory() as tmp:
+        list_file = Path(tmp) / 'list.txt'
+        lines = []
+        for i, data in enumerate(chunks):
+            p = Path(tmp) / f'part{i}.mp3'
+            p.write_bytes(data)
+            lines.append(f"file '{p.as_posix()}'")
+        list_file.write_text('\n'.join(lines), encoding='utf-8')
+        out = Path(tmp) / 'out.mp3'
+        try:
+            subprocess.run([ffmpeg, '-y', '-f', 'concat', '-safe', '0', '-i', str(list_file),
+                            '-c', 'copy', str(out), '-loglevel', 'error'],
+                           capture_output=True, timeout=60, check=True)
+            if out.exists() and out.stat().st_size:
+                return out.read_bytes()
+        except Exception:
+            pass
+    return b''.join(chunks)
+
+
 async def synthesize(text: str, cfg: dict[str, Any], root, full_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     """返回 {'audio': bytes, 'words': list, 'content_type': str}。"""
     provider = str(cfg.get('provider', 'edge') or 'edge').lower()
     if provider == 'openai':
-        result = await asyncio.to_thread(_openai, text, cfg, full_cfg)
-        if 'cosyvoice' in str(cfg.get('model', '')).lower():
-            result['audio'] = await asyncio.to_thread(trim_leading_silence, result['audio'])
-        return result
+        # CosyVoice2 等模型单次输入有长度上限：按句分段合成再拼接，避免长语音被截断。
+        segments = _split_for_tts(text, 180) if 'cosyvoice' in str(cfg.get('model', '')).lower() else [text]
+        audios: list[bytes] = []
+        content_type = 'audio/mpeg'
+        for seg in segments:
+            result = await asyncio.to_thread(_openai, seg, cfg, full_cfg)
+            content_type = result.get('content_type', content_type)
+            data = result.get('audio', b'')
+            if 'cosyvoice' in str(cfg.get('model', '')).lower():
+                data = await asyncio.to_thread(trim_leading_silence, data)
+            audios.append(data)
+        return {'audio': _concat_mp3(audios), 'words': [], 'content_type': content_type}
     if provider == 'minimax':
         # MiniMax 原生 T2A v2：/v1/t2a_v2，音频在 JSON 的 data.audio（hex）。
         # 使用 MiniMax 官方 T2A v2 协议。
