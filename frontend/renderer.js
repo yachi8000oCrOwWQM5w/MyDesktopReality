@@ -662,7 +662,12 @@ function applyLayers(dt) {
   const faceValues = faceLayer ? faceLayer.update(dt) : {};
   for (const [id, faceValue] of Object.entries(faceValues)) {
     const base = Object.prototype.hasOwnProperty.call(calmBase, id) ? calmBase[id] : (coreDefaults[id] || 0);
-    const value = base + (faceValue - base) * faceStrength;
+    // 眼睛开合必须接近表情原值：部分角色（hnm/minori/mizuki/shizuku）的「开心」表情
+    // 本身就是闭眼笑（EyeOpen=0），用 0.65 强度混合会变成半开眼，看起来像没闭好。
+    // 睁眼笑角色（表情 Open=1）用高强度也仍是 1，不受影响。
+    const strength = (id === 'ParamEyeLOpen' || id === 'ParamEyeROpen')
+      ? Math.max(faceStrength, 0.96) : faceStrength;
+    const value = base + (faceValue - base) * strength;
     try { core.setParameterValueById(id, value); } catch (error) {}
   }
 
@@ -673,7 +678,9 @@ function applyLayers(dt) {
     for (const [id, presetVal] of Object.entries(presetValues)) {
       const base = Object.prototype.hasOwnProperty.call(calmBase, id) ? calmBase[id] : (coreDefaults[id] || 0);
       const faceVal = Object.prototype.hasOwnProperty.call(faceValues, id) ? faceValues[id] : base;
-      const blended = base + (faceVal - base) * faceStrength;
+      const eyeStrength = (id === 'ParamEyeLOpen' || id === 'ParamEyeROpen')
+        ? Math.max(faceStrength, 0.96) : faceStrength;
+      const blended = base + (faceVal - base) * eyeStrength;
       // 预设值与当前表情值按 strength 混合
       const value = blended + (presetVal - blended) * Math.min(1, faceStrength);
       try { core.setParameterValueById(id, value); } catch (error) {}
